@@ -411,7 +411,7 @@ void Editor::openPreviewPage(PreviewPage page) {
     m_previewOpen = true;
     m_previewPage = page;
     m_previewFrontFrames = 3;
-    if (page == PreviewPage::Cutscene) m_previewCutscenes.load(); // assets/tables/cutscenes.table as it is now
+    if (page == PreviewPage::Cutscene) m_previewCutscenes.load(); // assets/cutscenes/*.cutscene as they are now
 }
 
 // [Settings] window: project settings, preferences, modules, tools and shortcuts under one list
@@ -530,7 +530,7 @@ void Editor::drawPreviewHub() {
                 std::snprintf(label, sizeof(label), "%s (%.1f s)", c.name.c_str(), c.clip ? static_cast<double>(c.clip->duration) : 0.0);
                 if (ImGui::Selectable(label, c.name == m_cutscenePreview, c.clip ? 0 : ImGuiSelectableFlags_Disabled)) previewCutscene(c.name);
             }
-            if (m_previewCutscenes.count() == 0) ImGui::TextDisabled("%s", tr("No rows in tables/cutscenes.table"));
+            if (m_previewCutscenes.count() == 0) ImGui::TextDisabled("%s", tr("No cutscenes in assets/cutscenes"));
             ImGui::EndDisabled();
             break;
         }

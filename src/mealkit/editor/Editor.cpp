@@ -337,6 +337,7 @@ void Editor::update(f64 dt) {
     }
     drawSceneWindow(dockId);
     drawUiWorkspace();
+    m_textEditor.draw(m_buildPanel.codeEditor());
 
     if (m_sceneOpen) updateCamera(dt);
     const f32 aspect = m_viewport.width / std::max(m_viewport.height, 1.0f);
@@ -1336,6 +1337,7 @@ void Editor::drawSceneList() {
 // ---------------------------------------------------------------- Definition data tables ([Tables] panel)
 
 void Editor::saveTablesForPlay() {
+    m_textEditor.saveAll(); // the game reads these files when the match starts
     std::string status;
     if (!m_tablesPanel.dirty()) return;
     if (m_tablesPanel.saveAll(&status)) setStatus(trf("Tables saved for play: %s", status.c_str()));
@@ -2033,6 +2035,8 @@ void Editor::setProject(const ProjectInfo& project) {
     m_tablesPanel.setProjectDirectory(project.directory);
     m_tuningPanel.setProjectDirectory(project.directory);
     m_feedbackPanel.setProjectDirectory(project.directory);
+    m_textEditor.closeAll();
+    setupTextEditor();
     m_uiPanel.setOpen([this](const std::string& file) { return openInDesigner(file); });
     m_uiPanel.refresh();
     applyRenderStyle(project.settings);

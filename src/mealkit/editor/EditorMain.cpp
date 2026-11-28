@@ -13,6 +13,7 @@
 #include "mealkit/asset/ModelCache.h"
 #include "mealkit/render/ModelDraw.h"
 #include "mealkit/audio/Audio.h"
+#include "mealkit/asset/AnimIk.h"
 #include "mealkit/input/Actions.h"
 #include "mealkit/feedback/Feedback.h"
 #include "mealkit/core/Clock.h"
@@ -79,7 +80,7 @@ struct Options {
     bool sounds = false;          // start with the [Sound] window open
     u32 lookThrough = 0;          // --look-through <id>: the scene view looks through that virtual camera
     std::string lookdevModel;     // --lookdev-model <models/x.glb>: the model shown in [Lookdev] (as if picked in [Assets])
-    std::string cutscene;         // --cutscene <name>: plays a cutscenes.table row in the scene view
+    std::string cutscene;         // --cutscene <name>: plays assets/cutscenes/<name>.cutscene in the scene view
     i32 lookdevMaterial = -1;     // --lookdev-material <n>: open [Lookdev] > [Materials] with the n-th material selected (its triangles tinted)
     i32 pixel[2] = {-1, -1};      // --pixel x,y: pixel inspector on the scene view at that window pixel (every frame; captures show the readout)
     i32 lookdevPixel[2] = {-1, -1}; // --lookdev-pixel x,y: the same on the [Lookdev] image, in image pixels
@@ -277,7 +278,7 @@ int main(int argc, char** argv) {
     // Sound: shared by the running game and the [Sound] panel preview
     audio::Engine audio;
     audio.init({project.settings.audioVoices, false});
-    feedback::Player feedback(audio); // feedback table: shared by the running game and the [Feedback] panel preview
+    feedback::Player feedback(audio); // assets/game.feedback: shared by the running game and the [Feedback] panel preview
 
     editor::Editor editor;
     const std::string scenePath = opt.scenePath.empty() ? project.startScenePath() : opt.scenePath;
@@ -290,7 +291,7 @@ int main(int argc, char** argv) {
         else if (pick.rfind("effects", 0) == 0) feedback.playEffect(value, editor.previewPoint());
     });
     editor.setFeedback(&feedback);
-    editor.setEngineTables(input::engineTables()); // engine tables shown in the [Tables] panel: input bindings (sound events are in MkAudio)
+    editor.setEngineTables(asset::engineTables()); // engine tables shown in the [Tables] panel: IK chains (bindings, animation, cutscenes are text files)
     editor.setToolPaths(opt.toolPaths);
     editor.setAutomated(opt.frames > 0);
     editor.setProject(project);

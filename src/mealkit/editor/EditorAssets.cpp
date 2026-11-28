@@ -7,6 +7,10 @@
 #include "mealkit/render/ModelDraw.h" // asset::ModelCache + its drawing
 #include "mealkit/editor/ImGuiLayer.h"
 #include "mealkit/editor/Strings.h"
+#include "mealkit/asset/AnimStates.h"
+#include "mealkit/asset/Cutscene.h"
+#include "mealkit/feedback/Feedback.h"
+#include "mealkit/input/Actions.h"
 #include "mealkit/platform/Paths.h"
 #include "mealkit/platform/Process.h"
 
@@ -42,6 +46,9 @@ const char* assetIcon(const std::string& name) {
     if (ext == ".glb" || ext == ".gltf") return icon::kModel;
     if (ext == ".scene") return icon::kGlobe;
     if (ext == ".prefab") return icon::kPrefab;
+    if (ext == ".txt" || ext == ".dialogue" || ext == ".anim" || ext == ".cutscene" || ext == ".bindings" || ext == ".feedback" ||
+        ext == ".md" || ext == ".csv" || ext == ".table" || ext == ".tuning")
+        return icon::kDocument;
     return icon::kFlag;
 }
 
@@ -52,7 +59,7 @@ const char* assetKindName(int kind) { // already translated
     case 0: return tr("All kinds");
     case 1: return tr("Models");
     case 2: return tr("Scenes and prefabs");
-    case 3: return tr("Tables and text");
+    case 3: return tr("Data and text");
     case 4: return tr("Sounds");
     case 5: return tr("Images");
     default: return tr("Other");
@@ -68,7 +75,7 @@ int assetKindOf(const std::string& name) {
     };
     if (in({".glb", ".gltf"})) return 1;
     if (in({".scene", ".prefab"})) return 2;
-    if (in({".table", ".tuning", ".events", ".bindings", ".fx", ".ui", ".txt", ".csv"})) return 3;
+    if (in({".table", ".tuning", ".events", ".bindings", ".feedback", ".anim", ".cutscene", ".dialogue", ".fx", ".ui", ".txt", ".csv", ".md"})) return 3;
     if (in({".wav", ".ogg", ".mp3", ".flac"})) return 4;
     if (in({".png", ".jpg", ".jpeg", ".tga", ".hdr", ".dds", ".ktx", ".ktx2", ".cube"})) return 5;
     return 6;
@@ -102,7 +109,16 @@ std::vector<std::string> readLines(const std::string& path) {
 // Text files that can reference paths (scenes, tuning, UI, tables, effects, sound events, input)
 bool referenceFile(const std::string& name) {
     const std::string ext = lowerExtension(name);
-    for (const char* e : {".scene", ".prefab", ".tuning", ".ui", ".table", ".fx", ".events", ".bindings", ".txt"})
+    for (const char* e : {".scene", ".prefab", ".tuning", ".ui", ".table", ".fx", ".events", ".bindings", ".feedback", ".anim", ".cutscene", ".dialogue", ".txt"})
+        if (ext == e) return true;
+    return false;
+}
+
+// Files the [Text] window opens (UTF-8 text the editor has no other place for, or that one may want to read as text)
+bool textFile(const std::string& name) {
+    const std::string ext = lowerExtension(name);
+    for (const char* e : {".txt", ".md", ".csv", ".json", ".dialogue", ".anim", ".cutscene", ".bindings", ".feedback", ".table", ".tuning",
+                          ".events", ".ui", ".fx", ".scene", ".prefab", ".scatter"})
         if (ext == e) return true;
     return false;
 }
@@ -368,9 +384,7 @@ void Editor::drawAssetBrowser() {
                 m_assetSelected = relative;
                 if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
                     rememberRecentAsset(relative);
-                    if (lowerExtension(name) == ".scene") { // edited in MkRender when installed, else opened here to look at and play
-                        if (!openInSceneTool(relative)) openSceneFile(itemFolder + MEALKIT_SEP + name);
-                    }
+                    openAsset(relative, itemFolder + MEALKIT_SEP + name);
                 }
             }
             if (ImGui::BeginDragDropSource()) { // to pick= fields (objects are placed in MkRender)
@@ -408,6 +422,7 @@ void Editor::drawAssetBrowser() {
                     revealAsset(relative);
                 }
                 if (ImGui::MenuItem(tr("Find Uses"))) findAssetUses(relative);
+                if (textFile(name) && ImGui::MenuItem(tr("Open as Text"))) m_textEditor.open(itemFolder + MEALKIT_SEP + name, relative);
                 if (lowerExtension(name) == ".scene" && hasSceneTool() && ImGui::MenuItem(tr("Open in MkRender"))) openInSceneTool(relative);
                 ImGui::EndPopup();
             }
@@ -498,6 +513,29 @@ void Editor::drawAssetPreview(const std::string& root) {
     } else {
         ImGui::SameLine();
         ImGui::TextColored(color::kDanger, "%s", tr("File not found"));
+    }
+    if (textFile(name)) { // the first lines, read once per selection
+        if (m_assetPreviewPath != relative) {
+            m_assetPreviewPath = relative;
+            m_assetPreviewText.clear();
+            std::string text;
+            if (readTextFile(full, text)) {
+                size_t pos = 0;
+                for (int line = 0; line < 40 && pos < text.size(); ++line) {
+                    const size_t end = text.find('\n', pos);
+                    pos = end == std::string::npos ? text.size() : end + 1;
+                }
+                m_assetPreviewText = text.substr(0, pos);
+                if (pos < text.size()) m_assetPreviewText += "...\n";
+            }
+        }
+        ImGui::Separator();
+        ImGui::BeginChild("##textPreview", ImVec2(0.0f, ImGui::GetTextLineHeightWithSpacing() * 14.0f), 0, ImGuiWindowFlags_HorizontalScrollbar);
+        ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+        ImGui::TextUnformatted(m_assetPreviewText.c_str());
+        ImGui::PopStyleColor();
+        ImGui::EndChild();
+        if (iconButton(icon::kDocument, tr("Open as Text"))) m_textEditor.open(full, relative);
     }
     if (isModel(name) && m_models) {
         const asset::Model* model = m_models->get(relative);
@@ -647,6 +685,78 @@ void Editor::renameAsset(const std::string& from, const std::string& toRaw) {
     m_assetRefsOf.clear();
     setStatus(trf("Moved %s -> %s (%zu references in %zu files)", from.c_str(), to.c_str(), changedRefs, changedFiles));
     MEALKIT_INFO("Asset moved: %s -> %s (%zu references in %zu files)", from.c_str(), to.c_str(), changedRefs, changedFiles);
+}
+
+// Asset browser double-click: the window that edits the file, the [Text] window for other text, the OS's program for the rest.
+// Sounds, pictures and models are shown in the preview beside the list.
+void Editor::openAsset(const std::string& relative, const std::string& fullPath) {
+    const size_t slash = relative.rfind('/');
+    const std::string name = slash == std::string::npos ? relative : relative.substr(slash + 1);
+    const std::string ext = lowerExtension(name);
+    if (ext == ".scene") { // edited in MkRender when installed, else opened here to look at and play
+        if (!openInSceneTool(relative)) openSceneFile(fullPath);
+        return;
+    }
+    if (ext == ".table") {
+        for (int i = 0; i < m_tablesPanel.docCount(); ++i)
+            if (m_tablesPanel.docName(i) == relative) {
+                openDataPage(DataPage::Table, i);
+                m_dataFrontFrames = 30;
+                return;
+            }
+    }
+    if (ext == ".tuning") {
+        openTuning();
+        return;
+    }
+    if (relative == feedback::kFeedbackFile) {
+        openDataPage(DataPage::Feedback, 0);
+        m_dataFrontFrames = 30;
+        return;
+    }
+    if (ext == ".fx" && relative.rfind(std::string(feedback::kEffectFolder) + "/", 0) == 0) {
+        m_feedbackPanel.selectEffect(name.substr(0, name.size() - ext.size()));
+        openDataPage(DataPage::Effects, 0);
+        m_dataFrontFrames = 30;
+        return;
+    }
+    if (relative == "sounds.events") {
+        openDataPage(DataPage::Sounds, 0);
+        m_dataFrontFrames = 30;
+        return;
+    }
+    if (ext == ".ui" && openInDesigner(relative)) return;
+    if (textFile(name)) {
+        m_textEditor.open(fullPath, relative);
+        return;
+    }
+    const int kind = assetKindOf(name);
+    if (kind == 1 || kind == 4 || kind == 5) return; // preview beside the list
+    openInExplorer(fullPath); // the OS's program for that file
+}
+
+// Checkers the [Text] window runs when saving: the same readers the game uses, so problems read like the game's warnings
+void Editor::setupTextEditor() {
+    m_textEditor.setChecker(".bindings", [](std::string_view text, const std::string& label, std::vector<std::string>& problems) {
+        input::checkBindings(text, label, problems);
+    });
+    m_textEditor.setChecker(".feedback", [](std::string_view text, const std::string& label, std::vector<std::string>& problems) {
+        std::vector<std::string> names;
+        std::vector<feedback::Reaction> reactions;
+        feedback::readFeedback(text, label, names, reactions, problems);
+    });
+    m_textEditor.setChecker(".anim", [](std::string_view text, const std::string& label, std::vector<std::string>& problems) {
+        asset::AnimStates states;
+        states.parse(text, label, fileStem(label), problems);
+    });
+    m_textEditor.setChecker(".cutscene", [](std::string_view text, const std::string& label, std::vector<std::string>& problems) {
+        asset::Cutscenes cutscenes;
+        cutscenes.parse(text, label, fileStem(label), problems);
+    });
+    m_textEditor.setOnSaved([this](const std::string& label) {
+        if (label == feedback::kFeedbackFile) m_feedbackPanel.reload();
+        if (label.find(".cutscene") != std::string::npos) m_previewCutscenes.load();
+    });
 }
 
 } // namespace mealkit::editor
