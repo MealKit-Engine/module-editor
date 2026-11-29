@@ -2113,14 +2113,17 @@ void Editor::startEngineCheck() {
     m_engineRestartPrompt = true;
 }
 
-// Folder layout check (docs/CODING_MODEL.md "Project folder layout"): the rules live in one place, the engine's tools\check_layout.ps1, and give the same result as check.ps1/Export
+// Folder layout check (docs/CODING_MODEL.md "Project folder layout"): the rules live in one place, the engine's mealkit_layoutcheck
+// (engine/tools/LayoutCheck.cpp, built next to this editor in <build>/tools), and give the same result as check.ps1/Export. No PowerShell needed
 void Editor::startLayoutCheck() {
     if (m_engineDirectory.empty() || m_project.directory.empty() || m_layoutCheck.running()) return;
-    const std::string script = m_engineDirectory + MEALKIT_SEP "tools" MEALKIT_SEP "check_layout.ps1";
-    if (!fileExists(script)) return;
+    const std::string exe = parentDirectory(executableDirectory()) + MEALKIT_SEP "tools" MEALKIT_SEP "mealkit_layoutcheck" + exeSuffix();
+    if (!fileExists(exe)) {
+        MEALKIT_WARN("Layout check skipped: %s is missing (rebuild the engine)", exe.c_str());
+        return;
+    }
     m_layoutOutput.clear();
-    m_layoutCheck.start(powershellCommand(script) + " -Project \"" +
-                            m_project.directory + "\"",
+    m_layoutCheck.start("\"" + exe + "\" --engine \"" + m_engineDirectory + "\" --project \"" + m_project.directory + "\"",
                         m_project.directory);
 }
 
