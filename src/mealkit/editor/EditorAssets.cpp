@@ -735,6 +735,11 @@ void Editor::openAsset(const std::string& relative, const std::string& fullPath)
     openInExplorer(fullPath); // the OS's program for that file
 }
 
+void Editor::openAssetForCapture(const std::string& relative) {
+    revealAsset(relative);
+    openAsset(relative, m_project.directory + MEALKIT_SEP + toNative(assetFilePath(relative)));
+}
+
 // Checkers the [Text] window runs when saving: the same readers the game uses, so problems read like the game's warnings
 void Editor::setupTextEditor() {
     m_textEditor.setChecker(".bindings", [](std::string_view text, const std::string& label, std::vector<std::string>& problems) {

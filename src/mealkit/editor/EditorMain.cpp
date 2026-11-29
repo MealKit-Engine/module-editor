@@ -77,6 +77,7 @@ struct Options {
     bool compact = false;
     bool assetGrid = false;
     std::string assetSelect; // --asset-select <path under assets>: shows that file in [Assets] with its preview pane
+    std::string openAsset;   // --open-asset <path under assets>: opens it as a double-click in [Assets] would
     bool sounds = false;          // start with the [Sound] window open
     u32 lookThrough = 0;          // --look-through <id>: the scene view looks through that virtual camera
     std::string lookdevModel;     // --lookdev-model <models/x.glb>: the model shown in [Lookdev] (as if picked in [Assets])
@@ -130,6 +131,7 @@ bool parseArgs(int argc, char** argv, Options& o) {
         else if (a == "--compact") o.compact = true;
         else if (a == "--asset-grid") o.assetGrid = true;
         else if (a == "--asset-select" && next(v)) o.assetSelect = v;
+        else if (a == "--open-asset" && next(v)) o.openAsset = v;
         else if (a == "--sounds") o.sounds = true;
         else if (a == "--lookdev") o.lookdev = true;
         else if (a == "--look-through" && next(v)) o.lookThrough = static_cast<u32>(std::atoi(v));
@@ -160,7 +162,7 @@ bool parseArgs(int argc, char** argv, Options& o) {
             std::printf(
                 "Usage: MealKitEditor [--project <folder>] [scene file] [--bodies n] [--debug]\n"
                 "  automation: --frames n --capture png --play [--players n] --replay rec --bot --export --build-game --upgrade\n"
-                "              --project-settings --tables --sounds --lookdev [--lookdev-model <model>] [--lookdev-material <n>] [--lookdev-pixel x,y] [--pixel x,y] --look-through <id> --cutscene <name> --palette <text> --command <name> --feedback --ui --ui-check --ui-render <ui/x.ui> <png>\n"
+                "              --project-settings --asset-select <path> --open-asset <path> --tables --sounds --lookdev [--lookdev-model <model>] [--lookdev-material <n>] [--lookdev-pixel x,y] [--pixel x,y] --look-through <id> --cutscene <name> --palette <text> --command <name> --feedback --ui --ui-check --ui-render <ui/x.ui> <png>\n"
                 "  tools: --tool-path <folder> (repeatable) --list-tools\n"
                 "  without --project: starts MealKit Manager (%%LOCALAPPDATA%%\\MealKit\\manager), which lists, makes and opens projects\n"
                 "  player window: --player-window --project <folder> [--player-index n] [--view-tuning <file>]\n"
@@ -308,6 +310,7 @@ int main(int argc, char** argv) {
     if (opt.compact) editor.setCompact();
     if (opt.assetGrid) editor.openAssetGrid();
     if (!opt.assetSelect.empty()) editor.selectAssetForCapture(opt.assetSelect);
+    if (!opt.openAsset.empty()) editor.openAssetForCapture(opt.openAsset);
     if (opt.sounds) editor.openSounds();
     if (!opt.lookdevModel.empty()) editor.setLookdevModel(opt.lookdevModel);
     if (opt.lookdevMaterial >= 0) editor.setLookdevMaterial(opt.lookdevMaterial);

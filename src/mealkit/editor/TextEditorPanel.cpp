@@ -9,6 +9,7 @@
 #include "mealkit/platform/Paths.h"
 
 #include <imgui.h>
+#include <imgui_internal.h>
 
 #include <algorithm>
 #include <cstdio>
@@ -143,10 +144,11 @@ void TextEditorPanel::draw(const std::string& codeEditor) {
         --m_frontFrames;
         ImGui::SetNextWindowFocus();
     }
-    ImGui::SetNextWindowSize(ImVec2(ImGui::GetFontSize() * 48.0f, ImGui::GetFontSize() * 34.0f), ImGuiCond_FirstUseEver);
     bool open = true;
     const bool visible = ImGui::Begin(iconTitle(icon::kDocument, kTextWindow).c_str(), &open, ImGuiWindowFlags_NoCollapse);
-    if (visible && m_frontFrames > 0 && ImGui::IsWindowFocused()) m_frontFrames = 0;
+    // Keep asking until the tab shows: the dock node may not exist on the first frames (as the [UI] tab does)
+    if (const ImGuiWindow* w = ImGui::FindWindowByName(kTextWindow); visible && m_frontFrames > 0 && w && (w->DockTabIsVisible || !w->DockNode))
+        m_frontFrames = 0;
     if (visible && ImGui::BeginTabBar("##textTabs", ImGuiTabBarFlags_Reorderable | ImGuiTabBarFlags_FittingPolicyScroll)) {
         int close = -1;
         for (size_t i = 0; i < m_docs.size(); ++i) {
