@@ -1,5 +1,6 @@
 #include "mealkit/editor/FieldEditor.h"
 #include "mealkit/editor/EditorColors.h"
+#include "Oklab.h"
 
 #include "mealkit/core/Hash.h"
 
@@ -923,7 +924,72 @@ f32& colorPickerSize() {
     return size;
 }
 
-// A square swatch. It opens a small picker with RGB, HSV and hex rows, which moves by the handle on top and resizes by its corner
+namespace {
+
+// The OKLab and OKLCH rows of the open picker. The values are held here, not read back from the color every frame: an 8-bit color
+// would swallow small drags, grays would lose their hue and an out-of-gamut value would snap back.
+bool oklabRows(f32* color, f32 nameWidth, f32 width) {
+    static struct {
+        ImGuiID id = 0;
+        f32 rgb[3] = {}; // the color the values below stand for
+        oklab::Lab lab;
+        oklab::Lch lch;
+        bool outside = false;
+    } state;
+    const ImGuiStyle& style = ImGui::GetStyle();
+    const ImGuiID id = ImGui::GetID("##oklab");
+    bool same = state.id == id;
+    for (int i = 0; i < 3; ++i) same = same && std::fabs(color[i] - state.rgb[i]) <= 0.51f / 255.0f; // half an 8-bit step
+    if (!same) { // another picker, or changed by the picker or another row
+        const f32 hue = state.id == id ? state.lch.h : 0.0f;
+        state.id = id;
+        std::copy(color, color + 3, state.rgb);
+        state.lab = oklab::fromSrgb(color);
+        state.lch = oklab::toLch(state.lab, hue);
+        state.outside = false;
+    }
+    struct Part {
+        f32* value;
+        f32 speed, min, max;
+        const char* format;
+    };
+    const auto row = [&](const char* name, const Part(&parts)[3]) {
+        bool edited = false;
+        ImGui::PushID(name);
+        ImGui::AlignTextToFramePadding();
+        if (state.outside) ImGui::TextColored(color::kWarning, "%s", name);
+        else ImGui::TextDisabled("%s", name);
+        if (state.outside) ImGui::SetItemTooltip("%s", tr("Outside sRGB: shown with less chroma"));
+        ImGui::SameLine(nameWidth + style.WindowPadding.x);
+        const f32 spacing = style.ItemInnerSpacing.x, each = std::floor((width - spacing * 2.0f) / 3.0f);
+        for (int i = 0; i < 3; ++i) {
+            if (i) ImGui::SameLine(0.0f, spacing);
+            ImGui::PushID(i);
+            ImGui::SetNextItemWidth(i < 2 ? each : width - (each + spacing) * 2.0f);
+            edited |= ImGui::DragFloat("##value", parts[i].value, parts[i].speed, parts[i].min, parts[i].max, parts[i].format,
+                                       ImGuiSliderFlags_AlwaysClamp);
+            ImGui::PopID();
+        }
+        ImGui::PopID();
+        return edited;
+    };
+    const bool labEdited = row("OKLab", {{&state.lab.L, 0.002f, 0.0f, 1.0f, "%.3f"},
+                                         {&state.lab.a, 0.001f, -0.4f, 0.4f, "%.3f"},
+                                         {&state.lab.b, 0.001f, -0.4f, 0.4f, "%.3f"}});
+    if (labEdited) state.lch = oklab::toLch(state.lab, state.lch.h);
+    const bool lchEdited = row("OKLCH", {{&state.lch.L, 0.002f, 0.0f, 1.0f, "%.3f"},
+                                         {&state.lch.C, 0.001f, 0.0f, 0.4f, "%.3f"},
+                                         {&state.lch.h, 1.0f, 0.0f, 360.0f, "%.1f"}});
+    if (lchEdited) state.lab = oklab::toLab(state.lch);
+    if (!labEdited && !lchEdited) return false;
+    state.outside = oklab::toSrgbGamut(state.lab, state.rgb);
+    std::copy(state.rgb, state.rgb + 3, color);
+    return true;
+}
+
+} // namespace
+
+// A square swatch. It opens a small picker with RGB, HSV, hex, OKLab and OKLCH rows, which moves by the handle on top and resizes by its corner
 bool colorEdit(const char* label, f32* color, bool alpha, int flags) {
     const ImGuiStyle& style = ImGui::GetStyle();
     const f32 font = ImGui::GetFontSize(), side = ImGui::GetFrameHeight();
@@ -964,7 +1030,7 @@ bool colorEdit(const char* label, f32* color, bool alpha, int flags) {
             const char* name;
             int display;
         };
-        const f32 nameWidth = font * 2.4f;
+        const f32 nameWidth = font * 3.4f;
         for (const Row& row : {Row{"RGB", ImGuiColorEditFlags_DisplayRGB}, Row{"HSV", ImGuiColorEditFlags_DisplayHSV}, Row{"Hex", ImGuiColorEditFlags_DisplayHex}}) {
             if (row.display == ImGuiColorEditFlags_DisplayHex && (flags & ImGuiColorEditFlags_HDR)) continue; // can't hold values over 1
             ImGui::PushID(row.name);
@@ -975,6 +1041,7 @@ bool colorEdit(const char* label, f32* color, bool alpha, int flags) {
             changed |= edit("##value", row.display | ImGuiColorEditFlags_NoPicker | ImGuiColorEditFlags_NoOptions | ImGuiColorEditFlags_NoLabel | ImGuiColorEditFlags_NoSmallPreview);
             ImGui::PopID();
         }
+        if (!(flags & ImGuiColorEditFlags_HDR)) changed |= oklabRows(color, nameWidth, total - nameWidth); // sRGB values only
         // Resize corner: outside the layout, so it can't feed back into the popup's auto size
         // Growing near a screen edge pushes the window inward instead of out; it never grows past the screen height
         const ImGuiViewport* screen = ImGui::GetMainViewport();

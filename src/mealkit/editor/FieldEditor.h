@@ -102,7 +102,7 @@ const std::string& shownHint();
 // Draws one icon glyph centered in a rect. A button's label won't do: it starts at the frame padding when the glyph is wider than the room inside
 void drawGlyph(ImDrawList* draw, const char* glyph, ImVec2 min, ImVec2 max, f32 size, unsigned int color);
 
-// Color row: input fields and a swatch opening a compact picker (RGB, HSV, hex; resizable). flags: extra ImGuiColorEditFlags. Every editor color goes through this
+// Color row: input fields and a swatch opening a compact picker (RGB, HSV, hex, OKLab, OKLCH; resizable). flags: extra ImGuiColorEditFlags. Every editor color goes through this
 bool colorEdit(const char* label, f32* color, bool alpha = false, int flags = 0);
 // Picker width in font heights, shared by all pickers (the editor keeps it in its preferences)
 f32& colorPickerSize();
