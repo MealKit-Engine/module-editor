@@ -3,6 +3,8 @@
 #include "mealkit/core/Types.h"
 #include "mealkit/debug/ImGuiLayer.h"
 
+#include <mkkit/Controls.h>
+
 namespace mealkit::editor {
 
 // Title bar color of editor windows (0xRRGGBB). Matches the ImGui menu bar color (MenuBarBg in applyStyle)
@@ -86,8 +88,9 @@ inline constexpr const char* kRestore = "\xEE\x9A\x87"; // full_screen_minimize 
 
 using ImGuiLayer = debug::ImGuiLayer;
 
-// Every checkbox and radio button goes through these, never ImGui::Checkbox/RadioButton (docs/TOOL_DESIGN.md 3.2, Controls.cpp)
-bool checkbox(const char* label, bool* v);
-bool radioButton(const char* label, bool active);
+// Every checkbox and radio button goes through these, never ImGui::Checkbox/RadioButton (docs/TOOL_DESIGN.md 3.2); the
+// drawing is the suite's (MkKit)
+using mkkit::checkbox;
+using mkkit::radioButton;
 
 } // namespace mealkit::editor

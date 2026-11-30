@@ -1970,12 +1970,9 @@ void Editor::tagCommandModules() {
         {"Sound Monitor", "audio"},
         {"Previews", "render"},
     };
-    for (Command& c : m_commands)
+    for (mkkit::Command& c : m_commands.all())
         for (const ModuleOf& m : kModuleOf)
-            if (std::strcmp(c.name, m.command) == 0) {
-                c.module = m.module;
-                c.enabled = [this, module = m.module, enabled = std::move(c.enabled)] { return projectHas(module) && enabled(); };
-            }
+            if (std::strcmp(c.name, m.command) == 0) c.available = [this, module = m.module] { return projectHas(module); };
 }
 
 bool Editor::projectHas(const char* module) const {
@@ -2016,11 +2013,11 @@ void Editor::setProject(const ProjectInfo& project) {
     if (!m_scenePath.empty()) rememberRecentScene(m_scenePath);
     { // recent palette items, per project
         std::string text;
-        m_paletteRecent.clear();
+        m_palette.recent().clear();
         if (readTextFile(project.directory + MEALKIT_SEP "build" MEALKIT_SEP "editor" MEALKIT_SEP "palette_recent.txt", text)) {
             size_t start = 0;
             for (size_t end = text.find('\n'); end != std::string::npos; start = end + 1, end = text.find('\n', start))
-                if (end > start) m_paletteRecent.push_back(text.substr(start, end - start));
+                if (end > start) m_palette.recent().push_back(text.substr(start, end - start));
         }
     }
     // Window layout per project (build\editor\layout.ini). A project opened for the first time gets the default layout.

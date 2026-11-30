@@ -4,6 +4,8 @@
 #include "mealkit/editor/Project.h"
 #include "mealkit/platform/Paths.h"
 
+#include <mkkit/Strings.h>
+
 #include <chrono>
 #include <cstdarg>
 #include <cstdio>
@@ -111,6 +113,7 @@ void useLanguage(const std::string& code) {
     bool known = false;
     for (const Language& lang : kLanguages) known |= code == lang.code;
     g_current = &tableFor(known ? code.c_str() : kDefaultLanguage);
+    mkkit::setLanguage(g_current->code); // the kit's own text (palette, shortcuts list)
 }
 
 } // namespace
@@ -155,6 +158,7 @@ const char* currentLanguage() { return current().code.c_str(); }
 
 void setLanguage(const char* code) {
     g_current = &tableFor(code);
+    mkkit::setLanguage(code);
     createDirectories(editorUserDirectory());
     // Changes only the language line and leaves other lines (toolPath etc., editor/Tools.h) as is
     std::string old, out;

@@ -1,5 +1,8 @@
 #pragma once
 
+#include <mkkit/Commands.h>
+#include <mkkit/Palette.h>
+
 #include "mealkit/asset/Cutscene.h"
 #include "mealkit/render/ModelDraw.h" // asset::ModelCache + its drawing
 #include "mealkit/camera/Brain.h"
@@ -194,8 +197,8 @@ public:
     bool gameMouseAllowed() const;    // whether the mouse is over the viewport during play
     bool quitRequested() const { return m_quit; }
 
-    void openPalette(const std::string& text); // for automated tests/screenshots (--palette)
-    void queueCommand(const std::string& name) { m_queuedCommands.push_back(name); } // --command
+    void openPalette(const std::string& text) { m_palette.open(text); } // for automated tests/screenshots (--palette)
+    void queueCommand(const std::string& name) { m_commands.queue(name); } // --command
 
 private:
     void applyRenderStyle(const game::ProjectSettings& settings);
@@ -301,16 +304,6 @@ private:
     enum class NoticeOpen : u8 { None, Log, BuildLog };
     // Command table (EditorCommands.cpp): shared by menus, shortcuts, palette, and F1. name is the English source (tr key)
     bool m_sceneMaximized = false; // the viewport fills the window, the docked panels hidden (Unity's maximized tab)
-    struct Command {
-        const char* name;
-        int chord;  // ImGuiKeyChord (0 = no shortcut)
-        int chord2; // second shortcut doing the same thing
-        std::function<bool()> enabled;
-        std::function<void()> run;
-        const char* module = nullptr; // engine module the command belongs to: hidden while the project doesn't have it
-        int defaultChord = 0;         // the built-in shortcuts, set by buildCommands (the user's file overrides chord and chord2)
-        int defaultChord2 = 0;
-    };
     void buildCommands();
     // Engine modules of the open project (docs/ENGINE_MODULES.md "Module selection"): its modules/ folders with "type engine"; the engine's
     // samples and no project have every module. mealkit.dll always has all of them; the editor hides menus, commands and pages of the others
@@ -320,27 +313,14 @@ private:
     void closePanelsOfMissingModules();
     bool m_projectAllModules = true;
     std::vector<std::string> m_projectModules;
-    const Command* findCommand(const char* name) const;
-    std::string shortcutText(const Command& c) const;
     void commandMenuItem(const char* name, const bool* selected = nullptr);
     void runShortcuts();
     void drawCommandPalette();
     void drawShortcutHelp(); // F1 / [Settings] > Keyboard Shortcuts: click a key to rebind it
-    // Rebinding: the user's own shortcuts are lines "<command> = <keys>" in <user folder>/editor_shortcuts.txt (an empty value = no shortcut), applied over the
-    // table's defaults. Taking a key another command uses asks first and frees that command's key
-    void loadShortcutOverrides();
-    void saveShortcutOverrides() const;
-    void setCommandChord(size_t index, int chord);
-    int m_shortcutRecording = -1; // command being rebound (waiting for a key press), -1 = none
-    char m_shortcutSearch[64] = {}; // [Settings] > Keyboard Shortcuts: command name or key
-    int m_shortcutPendingIndex = -1, m_shortcutPendingChord = 0, m_shortcutPendingOther = -1; // a taken key waiting for the user's answer
-    std::vector<Command> m_commands;
-    bool m_paletteOpen = false;
-    char m_paletteSearch[128] = {};
-    int m_paletteCursor = 0;
-    std::string m_paletteInitial;
-    std::vector<std::string> m_queuedCommands;
-    u32 m_commandsRun = 0; // --command: one per frame
+    // MkKit's table and palette. Rebinding: the user's own shortcuts are lines "<command> = <keys>" in
+    // <user folder>/editor_shortcuts.txt (an empty value = no shortcut), applied over the table's defaults
+    mkkit::Commands m_commands;
+    mkkit::Palette m_palette;
     void setStatus(const std::string& text, bool failed = false, NoticeOpen open = NoticeOpen::Log);
     void drawNotices();
     void drawPlayFrame();     // viewport border during play
@@ -641,7 +621,6 @@ private:
     std::unordered_set<u32> m_differsFromDefault; // scene tree: objects with fields changed from their kind's defaults
     std::vector<std::string> allAssetFiles() const;
     std::vector<std::string> m_paletteAssets;
-    std::vector<std::string> m_paletteRecent;
     UiPanel m_uiPanel;
     ui::System* m_gameUi = nullptr; // the play session's game UI (set every play frame, read only while playing)
     bool m_uiPanelOpen = false;     // the [UI] tab is visible this frame
