@@ -23,6 +23,7 @@
 #include "mealkit/rhi/GpuCapture.h"
 
 #include <algorithm>
+#include <functional>
 #include <cctype>
 #include <filesystem>
 #include <cmath>
@@ -1899,13 +1900,19 @@ bool Editor::loadScene(const std::string& path) {
 }
 
 void Editor::setStatus(const std::string& text, bool failed, NoticeOpen open) {
-    if (m_notices.size() >= 5) m_notices.erase(m_notices.begin());
     m_noticeHistory.push_back(text);
     if (m_noticeHistory.size() > 30) {
         m_noticeHistory.erase(m_noticeHistory.begin());
         if (m_noticeRead > 0) --m_noticeRead;
     }
-    m_notices.push_back({text, m_time, failed, failed ? open : NoticeOpen::None});
+    // A failure's notice opens where to read more
+    std::function<void()> action;
+    if (failed && open != NoticeOpen::None)
+        action = [this, open] {
+            if (open == NoticeOpen::BuildLog) showBuildOutput();
+            else openDebugPage(DebugPage::Log);
+        };
+    m_notices.add(text, failed, std::move(action));
 }
 
 void Editor::updateTitle() {
@@ -2394,45 +2401,14 @@ void Editor::takePanelStatus() {
 
 // Notification at the bottom right of the viewport: success disappears after 4 seconds, failure stays until closed. Shows progress while building
 void Editor::drawNotices() {
-    std::erase_if(m_notices, [&](const Notice& n) { return !n.failed && m_time - n.time > 4.0; });
-    const bool building = m_buildPanel.running();
-    if (m_notices.empty() && !building) return;
-    const ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize |
-                                   ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing |
-                                   ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoMove;
-    ImGui::SetNextWindowPos(ImVec2(m_viewport.x + m_viewport.width - 12.0f, m_viewport.y + m_viewport.height - 12.0f),
-                            ImGuiCond_Always, ImVec2(1.0f, 1.0f));
-    ImGui::SetNextWindowBgAlpha(0.85f);
-    if (ImGui::Begin("##Notices", nullptr, flags)) {
-        ImGui::PushTextWrapPos(ImGui::GetFontSize() * 28.0f);
-        for (size_t i = 0; i < m_notices.size(); ++i) {
-            Notice& n = m_notices[i];
-            ImGui::PushID(static_cast<int>(i));
-            if (n.failed) {
-                if (iconButton(icon::kClose, tr("Hide"))) n.time = -1.0;
-                ImGui::SameLine();
-            }
-            ImGui::TextColored(n.failed ? ImVec4(1.0f, 0.50f, 0.45f, 1.0f) : ImVec4(0.60f, 0.88f, 0.60f, 1.0f), "%s",
-                               n.text.c_str());
-            if (n.open != NoticeOpen::None && ImGui::IsItemHovered()) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-            if (n.open != NoticeOpen::None && ImGui::IsItemClicked()) {
-                const bool build = n.open == NoticeOpen::BuildLog;
-                if (build) showBuildOutput();
-                else openDebugPage(DebugPage::Log);
-                n.time = -1.0;
-            }
-            ImGui::PopID();
-        }
-        if (building) {
-            if (!m_notices.empty()) ImGui::Separator();
+    std::function<void()> progress;
+    if (m_buildPanel.running())
+        progress = [this] {
+            mkkit::spinner();
+            ImGui::SameLine();
             m_buildPanel.drawStatus(m_time);
-            // Indeterminate progress bar (negative = back-and-forth animation)
-            ImGui::ProgressBar(-static_cast<f32>(m_time), ImVec2(ImGui::GetFontSize() * 14.0f, 0.0f), "");
-        }
-        ImGui::PopTextWrapPos();
-    }
-    ImGui::End();
-    std::erase_if(m_notices, [](const Notice& n) { return n.time < 0.0; });
+        };
+    m_notices.drawToast(ImVec2(m_viewport.x + m_viewport.width - 12.0f, m_viewport.y + m_viewport.height - 12.0f), true, progress);
 }
 
 void Editor::drawPlayFrame() {
