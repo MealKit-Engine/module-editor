@@ -759,7 +759,8 @@ std::string propertyRow(const char* label, const char* tooltip) {
     // The name column is as wide as the longest name this window drew last frame (its indent included), so names are cut only
     // when they would take more than half of the window. Kept in the window's storage: every window and child has its own column
     ImGuiStorage* storage = ImGui::GetStateStorage();
-    const ImGuiID seed = ImGui::GetCurrentWindow()->ID; // not the ID stack: rows inside PushID share the column
+    // Not the ID stack: rows inside PushID share the column. Not GetCurrentWindow() either: inline, it reads DLL data
+    const ImGuiID seed = ImGui::GetCurrentContext()->CurrentWindow->ID;
     const ImGuiID frameKey = ImHashStr("##propertyFrame", 0, seed), thisKey = ImHashStr("##propertyThis", 0, seed), lastKey = ImHashStr("##propertyLast", 0, seed);
     const int frame = ImGui::GetFrameCount();
     if (storage->GetInt(frameKey, -1) != frame) {
