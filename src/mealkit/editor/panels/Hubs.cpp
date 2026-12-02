@@ -107,7 +107,7 @@ void Editor::drawDataHub(f64 dt, bool editing) {
     if (beginListPane("##dataList", ImGui::GetFontSize() * 15.0f)) {
         auto entry = [this](const std::string& label, DataPage page, int index, bool dirty) {
             const std::string text = label + (dirty ? " *" : "") + "##" + std::to_string(static_cast<int>(page)) + "_" + std::to_string(index);
-            if (ImGui::Selectable(text.c_str(), m_dataPage == page && m_dataIndex == index)) openDataPage(page, index);
+            if (selectableRow(text.c_str(), m_dataPage == page && m_dataIndex == index)) openDataPage(page, index);
         };
         ImGui::SeparatorText(tr("Tuning"));
         entry(tr("Game"), DataPage::Tuning, 0, m_tuningPanel.docDirty(0));
@@ -198,7 +198,7 @@ void Editor::drawSettingsHub() {
         m_settingsOpen = false;
     if (beginListPane("##settingsList", ImGui::GetFontSize() * 10.0f)) {
         const auto entry = [this](const std::string& label, SettingsPage page) {
-            if (ImGui::Selectable((label + "##" + std::to_string(static_cast<int>(page))).c_str(), m_settingsPage == page)) m_settingsPage = page;
+            if (selectableRow((label + "##" + std::to_string(static_cast<int>(page))).c_str(), m_settingsPage == page)) m_settingsPage = page;
         };
         entry(std::string(tr("Project Settings")) + (m_projectPanel.dirty() ? " *" : ""), SettingsPage::Project);
         entry(tr("Preferences"), SettingsPage::Preferences);

@@ -1,3 +1,4 @@
+#include <mkkit/Style.h>
 #include "mealkit/editor/app/Editor.h"
 #include "mealkit/editor/builds/SharedBuild.h"
 #include "mealkit/editor/app/EditorColors.h"
@@ -245,8 +246,9 @@ void Editor::drawMenuBar() {
     // docs/TOOL_DESIGN.md 3.2: no colored fills. Editing: a neutral pill with a positive-green play glyph;
     // playing is the active state, so the accent fills the button behind the stop glyph
     const ImGuiStyle& style = ImGui::GetStyle();
-    const ImVec4 fill = editing ? style.Colors[ImGuiCol_Button] : ImVec4(0x3B / 255.0f, 0x63 / 255.0f, 0xFB / 255.0f, 1.0f);
-    const ImVec4 hover = editing ? style.Colors[ImGuiCol_ButtonHovered] : ImVec4(0x4B / 255.0f, 0x75 / 255.0f, 1.0f, 1.0f);
+    // Buttons are flat at rest in the suite style, but the play button is the one round, boxed button
+    const ImVec4 fill = editing ? style.Colors[ImGuiCol_FrameBg] : mkkit::accent();
+    const ImVec4 hover = editing ? style.Colors[ImGuiCol_FrameBgHovered] : mkkit::accentHover();
     ImGui::PushStyleColor(ImGuiCol_Button, fill);
     ImGui::PushStyleColor(ImGuiCol_ButtonHovered, hover);
     ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, ImGui::GetFrameHeight() * 0.5f); // pill

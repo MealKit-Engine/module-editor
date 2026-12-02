@@ -494,7 +494,7 @@ bool BuildPanel::drawSettings(bool* open, bool editing, const ProjectInfo& proje
             const bool active = profile.id == m_activeId;
             if (!profile.buildsHere()) ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
             const std::string label = std::string(active ? icon::kStarFilled : "   ") + "  " + profile.title() + "###" + profile.id;
-            if (ImGui::Selectable(label.c_str(), profile.id == m_viewId, ImGuiSelectableFlags_AllowDoubleClick)) {
+            if (selectableRow(label.c_str(), profile.id == m_viewId, ImGuiSelectableFlags_AllowDoubleClick)) {
                 m_viewId = profile.id;
                 if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && profile.buildsHere()) m_activeId = profile.id;
             }

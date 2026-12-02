@@ -1,4 +1,7 @@
 #include "mealkit/editor/FieldEditor.h"
+
+#include <mkkit/Controls.h>
+#include <mkkit/Style.h>
 #include "mealkit/editor/app/EditorColors.h"
 #include "mealkit/editor/widgets/Oklab.h"
 
@@ -1096,6 +1099,16 @@ bool colorEdit(const char* label, f32* color, bool alpha, int flags) {
     }
     ImGui::PopID();
     return changed;
+}
+
+bool selectableRow(const char* label, bool selected, ImGuiSelectableFlags flags, const ImVec2& size) {
+    if (selected) ImGui::PushStyleColor(ImGuiCol_Text, mkkit::textStrong());
+    const bool clicked = ImGui::Selectable(label, selected, flags, size);
+    if (selected) {
+        ImGui::PopStyleColor();
+        mkkit::selectionBar(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
+    }
+    return clicked;
 }
 
 bool beginListPane(const char* id, f32 width) {

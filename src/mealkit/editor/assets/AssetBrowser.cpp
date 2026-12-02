@@ -269,10 +269,10 @@ void Editor::drawAssetBrowser() {
     // view combo above the files, and the path bar still goes up folder by folder
     const bool narrow = ImGui::GetContentRegionAvail().x < ImGui::GetFontSize() * 36.0f;
     if (!narrow && beginListPane("##folders", ImGui::GetFontSize() * 13.0f)) {
-        if (ImGui::Selectable((std::string(icon::kStarFilled) + "  " + tr("Favorites")).c_str(), m_assetView == AssetView::Favorites)) m_assetView = AssetView::Favorites;
-        if (ImGui::Selectable((std::string(icon::kLog) + "  " + tr("Recent")).c_str(), m_assetView == AssetView::Recent)) m_assetView = AssetView::Recent;
+        if (selectableRow((std::string(icon::kStarFilled) + "  " + tr("Favorites")).c_str(), m_assetView == AssetView::Favorites)) m_assetView = AssetView::Favorites;
+        if (selectableRow((std::string(icon::kLog) + "  " + tr("Recent")).c_str(), m_assetView == AssetView::Recent)) m_assetView = AssetView::Recent;
         ImGui::Separator();
-        if (ImGui::Selectable((std::string(icon::kFolder) + "  assets").c_str(), m_assetView == AssetView::Folder && m_assetFolder.empty())) {
+        if (selectableRow((std::string(icon::kFolder) + "  assets").c_str(), m_assetView == AssetView::Folder && m_assetFolder.empty())) {
             m_assetFolder.clear();
             m_assetView = AssetView::Folder;
         }
@@ -397,7 +397,7 @@ void Editor::drawAssetBrowser() {
             const f32 textHeight = ImGui::GetTextLineHeight();
             const ImVec2 cellPos = ImGui::GetCursorScreenPos(); // the Selectable's rectangle reaches past this by half the item spacing
             const std::string shownLabel = cell > 0.0f ? "##cell" : label;
-            if (ImGui::Selectable(shownLabel.c_str(), m_assetSelected == relative, ImGuiSelectableFlags_AllowDoubleClick,
+            if (selectableRow(shownLabel.c_str(), m_assetSelected == relative, ImGuiSelectableFlags_AllowDoubleClick,
                                   cell > 0.0f ? ImVec2(cell, cell + textHeight) : ImVec2(0.0f, 0.0f))) {
                 m_assetSelected = relative;
                 if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
