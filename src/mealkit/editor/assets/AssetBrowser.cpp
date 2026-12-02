@@ -265,8 +265,10 @@ void Editor::drawAssetBrowser() {
         m_assetAll.clear(); // read again below only while searching
     }
     if (!m_assetListsLoaded) loadAssetLists();
-    // Left: favorites, recent, then folders
-    if (beginListPane("##folders", ImGui::GetFontSize() * 13.0f)) {
+    // Left: favorites, recent, then folders. A narrow panel keeps two columns (the list and its details): the folder pane gives way to a
+    // view combo above the files, and the path bar still goes up folder by folder
+    const bool narrow = ImGui::GetContentRegionAvail().x < ImGui::GetFontSize() * 36.0f;
+    if (!narrow && beginListPane("##folders", ImGui::GetFontSize() * 13.0f)) {
         if (ImGui::Selectable((std::string(icon::kStarFilled) + "  " + tr("Favorites")).c_str(), m_assetView == AssetView::Favorites)) m_assetView = AssetView::Favorites;
         if (ImGui::Selectable((std::string(icon::kLog) + "  " + tr("Recent")).c_str(), m_assetView == AssetView::Recent)) m_assetView = AssetView::Recent;
         ImGui::Separator();
@@ -276,11 +278,27 @@ void Editor::drawAssetBrowser() {
         }
         drawAssetFolder(root, {});
     }
-    ImGui::EndChild();
-    ImGui::SameLine();
+    if (!narrow) {
+        ImGui::EndChild();
+        ImGui::SameLine();
+    }
     // Right: files (drag models/prefabs into the scene view, double-click scenes to open)
     if (ImGui::BeginChild("##files")) {
         const std::string folder = m_assetFolder.empty() ? root : root + MEALKIT_SEP + toNative(m_assetFolder);
+        if (narrow) {
+            const char* views[] = {tr("Favorites"), tr("Recent"), "assets"};
+            const int current = m_assetView == AssetView::Favorites ? 0 : m_assetView == AssetView::Recent ? 1 : 2;
+            ImGui::SetNextItemWidth(ImGui::GetFontSize() * 9.0f);
+            if (beginCombo("##assetView", views[current])) {
+                if (ImGui::Selectable(views[0], current == 0)) m_assetView = AssetView::Favorites;
+                if (ImGui::Selectable(views[1], current == 1)) m_assetView = AssetView::Recent;
+                if (ImGui::Selectable(views[2], current == 2)) {
+                    m_assetView = AssetView::Folder;
+                    m_assetFolder.clear();
+                }
+                ImGui::EndCombo();
+            }
+        }
         // Path bar: every part is a button that goes up to that folder
         if (m_assetView == AssetView::Folder) {
             if (ImGui::SmallButton("assets")) m_assetFolder.clear();

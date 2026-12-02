@@ -769,6 +769,15 @@ std::string propertyRow(const char* label, const char* tooltip) {
         storage->SetInt(frameKey, frame);
     }
     const f32 needed = left - start + size.x + style.ItemInnerSpacing.x + style.ItemSpacing.x;
+    // A name that would be cut by the half-window cap goes above its value instead (full width for both); it stays out of the
+    // shared column so one long name doesn't widen every other row
+    if (needed > std::max(font * 5.0f, region * 0.5f)) {
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted(label, end);
+        if (tooltip && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort | ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", tooltip);
+        ImGui::SetNextItemWidth(-FLT_MIN);
+        return std::string("##") + label;
+    }
     storage->SetFloat(thisKey, std::max(storage->GetFloat(thisKey, 0.0f), needed));
     const f32 longest = std::max(storage->GetFloat(lastKey, 0.0f), needed);
     const f32 column = std::clamp(longest, font * 5.0f, std::max(font * 5.0f, region * 0.5f));

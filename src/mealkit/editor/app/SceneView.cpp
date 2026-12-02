@@ -198,6 +198,10 @@ void Editor::drawSceneWindow(unsigned int dockId) {
             size = fit;
         }
         m_viewport = {pos.x, pos.y, std::max(size.x, 1.0f), std::max(size.y, 1.0f)};
+        // A 1 px border softens the edge between the bright 3D picture and the dark panels (play mode has its own orange frame)
+        if (m_mode != Mode::Play)
+            ImGui::GetWindowDrawList()->AddRect(pos, ImVec2(pos.x + size.x, pos.y + size.y), ImGui::GetColorU32(ImGuiCol_Border), 0.0f, 0,
+                                                std::max(1.0f, ImGui::GetStyle().FontScaleDpi));
         ImGuizmo::SetAlternativeWindow(ImGui::FindWindowByName(m_sceneMaximized ? "##SceneMaximized" : kSceneWindow)); // GetCurrentWindow reads DLL data
     }
     ImGui::End();
