@@ -1,5 +1,6 @@
 // [Assets] window: assets/ folder tree and files, drag models into the scene view, rename/move (references fixed too), broken reference list.
 // Assets are referenced by paths relative to assets ("models/tree.glb") (docs/CODING_MODEL.md "Asset references and loading").
+#include "../play/CodeLink.h"
 #include "mealkit/editor/app/Editor.h"
 #include "mealkit/editor/FieldEditor.h"
 #include "mealkit/editor/app/EditorColors.h"
@@ -469,6 +470,7 @@ void Editor::drawAssetBrowser() {
                 }
                 if (ImGui::MenuItem(tr("Find Uses"))) findAssetUses(relative);
                 if (textFile(name) && ImGui::MenuItem(tr("Open as Text"))) m_textEditor.open(itemFolder + MEALKIT_SEP + name, relative);
+                if (textFile(name) && !m_prefs.externalEditor.empty() && ImGui::MenuItem(tr("Open in Code Editor"))) openInCodeEditor(m_prefs.externalEditor, itemFolder + MEALKIT_SEP + name, 1);
                 if (ImGui::MenuItem(tr("Open with System Program"))) openInExplorer(itemFolder + MEALKIT_SEP + name); // the user's own editor / IDE
                 if (lowerExtension(name) == ".scene" && hasSceneTool() && ImGui::MenuItem(tr("Open in MkRender"))) openInSceneTool(relative);
                 ImGui::EndPopup();
@@ -783,7 +785,8 @@ void Editor::openAsset(const std::string& relative, const std::string& fullPath)
     }
     if (ext == ".ui" && openInDesigner(relative)) return;
     if (textFile(name)) {
-        m_textEditor.open(fullPath, relative);
+        if (!(m_prefs.textInCodeEditor && !m_prefs.externalEditor.empty() && openInCodeEditor(m_prefs.externalEditor, fullPath, 1)))
+            m_textEditor.open(fullPath, relative);
         return;
     }
     const int kind = assetKindOf(name);

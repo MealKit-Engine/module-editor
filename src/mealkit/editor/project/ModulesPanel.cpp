@@ -115,7 +115,7 @@ constexpr IconGlyph kIconGlyphs[] = {
     {"session", "\xEF\x96\xA8"},  // people
     {"sim", "\xEE\x91\x93"},      // (icon::kState)
 };
-constexpr const char* kPuzzle = "\xEE\xA2\xBD"; // puzzle_piece puzzle piece
+constexpr const char* kPuzzle = icon::kModule; // puzzle piece
 
 ImU32 textColor(bool disabled) { return ImGui::GetColorU32(disabled ? ImGuiCol_TextDisabled : ImGuiCol_Text); }
 

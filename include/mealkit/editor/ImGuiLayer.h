@@ -63,6 +63,7 @@ inline constexpr const char* kPerformance = "\xEF\x93\x87"; // gauge
 inline constexpr const char* kSound = "\xEE\xAD\x82"; // speaker_2
 inline constexpr const char* kListHide = "\xEE\xA2\xB5"; // panel_left_contract (fold a list pane)
 inline constexpr const char* kListShow = "\xEE\xA2\xB9"; // panel_left_expand (unfold it)
+inline constexpr const char* kModule = "\xEE\xA7\xA9";     // puzzle_piece
 inline constexpr const char* kImage = "\xEF\x92\x88"; // image (texture files)
 inline constexpr const char* kFont = "\xEF\x9F\xA4"; // text_font (font files)
 inline constexpr const char* kEffect = "\xEE\xAC\xB3"; // sparkle (effects, feedback)

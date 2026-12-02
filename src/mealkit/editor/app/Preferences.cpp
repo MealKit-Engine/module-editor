@@ -18,7 +18,7 @@ namespace {
 std::string settingsPath() { return editorUserDirectory() + MEALKIT_SEP "editor_settings.txt"; }
 
 const char* const kKeys[] = {"cameraSpeed", "uiScale",  "autosaveSeconds", "externalEditor",
-                             "projectLayout", "snapMove", "snapRotate", "snapScale", "compact", "colorPickerSize", "gameAspect", "playMenus",
+                             "projectLayout", "textInCodeEditor", "snapMove", "snapRotate", "snapScale", "compact", "colorPickerSize", "gameAspect", "playMenus",
                              "window"};
 
 bool ownKey(const std::string& key) {
@@ -47,6 +47,7 @@ Preferences loadPreferences() {
         else if (key == "uiScale") p.uiScale = std::clamp(static_cast<f32>(atof(value.c_str())), 0.5f, 3.0f);
         else if (key == "autosaveSeconds") p.autosaveSeconds = static_cast<u32>(strtoul(value.c_str(), nullptr, 10));
         else if (key == "externalEditor") p.externalEditor = value;
+        else if (key == "textInCodeEditor") p.textInCodeEditor = value != "0";
         else if (key == "projectLayout") p.projectLayout = value != "0";
         else if (key == "compact") p.compact = value != "0";
         else if (key == "snapMove") p.snapMove = std::clamp(static_cast<f32>(atof(value.c_str())), 0.01f, 100.0f);
@@ -76,9 +77,9 @@ bool savePreferences(const Preferences& p) {
     }
     char buf[512];
     snprintf(buf, sizeof(buf),
-             "cameraSpeed %g\nuiScale %g\nautosaveSeconds %u\nexternalEditor %s\nprojectLayout %d\nsnapMove %g\n"
+             "cameraSpeed %g\nuiScale %g\nautosaveSeconds %u\nexternalEditor %s\nprojectLayout %d\nsnapMove %g\ntextInCodeEditor %d\n"
              "snapRotate %g\nsnapScale %g\ncompact %d\ncolorPickerSize %g\ngameAspect %u\nplayMenus %d\n",
-             p.cameraSpeed, p.uiScale, p.autosaveSeconds, p.externalEditor.c_str(), p.projectLayout ? 1 : 0, p.snapMove,
+             p.cameraSpeed, p.uiScale, p.autosaveSeconds, p.externalEditor.c_str(), p.projectLayout ? 1 : 0, p.snapMove, p.textInCodeEditor ? 1 : 0,
              p.snapRotate, p.snapScale, p.compact ? 1 : 0, p.colorPickerSize, p.gameAspect, p.playMenus ? 1 : 0);
     out += buf;
     if (p.window.width > 0) {
@@ -133,6 +134,7 @@ bool PreferencesPanel::drawContent(Preferences& p) {
         p.externalEditor = m_editor;
         changed = true;
     }
+    changed |= checkbox(propertyRow(tr("Open text assets in the code editor"), tr("Double-clicking a text file in [Assets] opens it in the code editor above instead of the [Text] window")).c_str(), &p.textInCodeEditor);
     if (changed) savePreferences(p);
     return changed;
 }

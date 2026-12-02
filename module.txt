@@ -3,7 +3,7 @@
 @format module 1
 type engine
 name editor
-version 0.2.41
+version 0.2.42
 engine 0.9
 kind tool
 layer app
