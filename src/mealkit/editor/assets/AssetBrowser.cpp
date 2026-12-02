@@ -154,6 +154,7 @@ bool pathChar(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c 
 // Replaces from with to in text (only where the surrounding characters aren't path characters). Returns the count
 size_t replacePath(std::string& text, const std::string& from, const std::string& to) {
     size_t count = 0;
+    if (from.empty()) return count;
     for (size_t at = text.find(from); at != std::string::npos; at = text.find(from, at)) {
         const bool before = at == 0 || !pathChar(text[at - 1]);
         const bool after = at + from.size() >= text.size() || !pathChar(text[at + from.size()]);
@@ -170,6 +171,7 @@ size_t replacePath(std::string& text, const std::string& from, const std::string
 
 // True when text names the path as a whole (same boundary rule as replacePath, without changing the text)
 bool containsPath(const std::string& text, const std::string& path) {
+    if (path.empty()) return false; // find("") matches at every position: the loop below never advanced (the [Assets] window hung)
     for (size_t at = text.find(path); at != std::string::npos; at = text.find(path, at + path.size())) {
         const bool before = at == 0 || !pathChar(text[at - 1]);
         const bool after = at + path.size() >= text.size() || !pathChar(text[at + path.size()]);
@@ -671,6 +673,7 @@ void Editor::scanAssetRefs(const std::string& relative) {
     m_assetUsedBy.clear();
     m_assetUsesList.clear();
     m_assetUsedByProject = false;
+    if (relative.empty()) return; // nothing selected (a folder was opened while the preview was drawn)
     const std::string root = asset::ModelCache::assetsRoot();
     const std::vector<std::string> files = allAssetFiles();
     for (const std::string& f : files) {
