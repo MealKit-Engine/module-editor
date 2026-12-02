@@ -117,6 +117,16 @@ void Editor::loadPanelState() {
         for (const auto& [name, flag] : panels)
             if (key == name) *flag = value != 0;
         if (key == "debug") oldDebug = value != 0;
+        if (key == "listFolded") {
+            std::vector<std::string> ids;
+            for (size_t at = space + 1; at < line.size();) {
+                size_t comma = line.find(',', at);
+                if (comma == std::string::npos) comma = line.size();
+                if (comma > at) ids.push_back(line.substr(at, comma - at));
+                at = comma + 1;
+            }
+            setFoldedListPanes(ids);
+        }
         if (key == "buildProfile") m_buildPanel.setActiveProfileId(line.substr(space + 1));
         if (key == "previewPage" && value >= 0 && value <= static_cast<int>(PreviewPage::Cutscene)) m_previewPage = static_cast<PreviewPage>(value);
     }
@@ -142,6 +152,11 @@ void Editor::savePanelState() const {
     add("tests", m_testsOpen);
     add("balance", m_balanceOpen);
     add("previewPage", static_cast<int>(m_previewPage));
+    if (!foldedListPanes().empty()) {
+        text += "listFolded ";
+        for (const std::string& id : foldedListPanes()) text += id + ",";
+        text += "\n";
+    }
     if (!m_buildPanel.activeProfileId().empty()) text += "buildProfile " + m_buildPanel.activeProfileId() + "\n";
     writeTextFile(m_panelStatePath, text);
 }

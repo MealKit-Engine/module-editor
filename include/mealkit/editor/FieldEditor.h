@@ -79,6 +79,9 @@ void drawFieldsReadOnly(const reflect::TypeInfo& type, const void* data, const s
 //   ImGui::DragFloat(propertyRow(tr("Speed")).c_str(), &speed);
 // The name column fits the longest name the window drew last frame, up to half its width.
 std::string propertyRow(const char* label, const char* tooltip = nullptr);
+// While set, value rows (reflected fields) whose name does not contain this text (any case) are not drawn; nullptr or "" shows all.
+// Set it around the page that should be filtered and clear it after, so other windows are untouched
+void setFieldFilter(const char* text);
 // After propertyRow: the next widget at most this many font heights wide (numbers), or the column when it is narrower
 void limitNextWidth(f32 fontHeights);
 
@@ -109,7 +112,16 @@ f32& colorPickerSize();
 
 // Left page/folder list of a window: resizable, no border, the selection bar has room around its text. Close with ImGui::EndChild()
 // It never takes more than 40% of the window width, so the pane on its right keeps room when the window is narrow or the list is dragged wide
-bool beginListPane(const char* id, f32 width);
+// List+details windows. `current` (the chosen item's name) makes the list fold into a popup row when the window is narrow; call endListPane()
+// after the list in place of EndChild()+SameLine(). Without `current` it is always the left child and the caller ends it.
+// `reserve`: width left free at the right of the folded row (for buttons the caller draws there; see listPaneFolded)
+bool beginListPane(const char* id, f32 width, const char* current = nullptr, f32 reserve = 0.0f);
+bool listPaneFolded(const char* id, f32 width); // would beginListPane fold it now (call before it, in the same place)
+void endListPane();
+// Lists the user folded by hand (ids), kept in panels.txt between sessions
+const std::vector<std::string>& foldedListPanes();
+void setFoldedListPanes(const std::vector<std::string>& ids);
+bool listPaneIsPopup(); // between begin and end: the list is drawn inside the folded popup
 
 // A list row: ImGui::Selectable, with strong text and the accent bar at its left edge while selected
 bool selectableRow(const char* label, bool selected, ImGuiSelectableFlags flags = 0, const ImVec2& size = ImVec2(0.0f, 0.0f));

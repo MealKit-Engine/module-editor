@@ -59,9 +59,9 @@ void Editor::setupDefaultLayout(u32 dockId, LayoutPreset preset) {
     ImGui::DockBuilderSetNodeSize(dockId, viewport->WorkSize);
     ImGuiID center = dockId;
     m_previewOpen = true;
-    const f32 rightShare = preset == LayoutPreset::LookDev ? 0.42f : 0.27f;
+    const f32 rightShare = preset == LayoutPreset::LookDev ? 0.42f : preset == LayoutPreset::Data ? 0.5f : 0.30f;
     ImGuiID right = ImGui::DockBuilderSplitNode(center, ImGuiDir_Right, rightShare, nullptr, &center);
-    const f32 bottomShare = preset == LayoutPreset::Play ? 0.18f : preset == LayoutPreset::Build ? 0.5f : 0.26f;
+    const f32 bottomShare = preset == LayoutPreset::Play ? 0.18f : preset == LayoutPreset::Build ? 0.5f : preset == LayoutPreset::Sound ? 0.4f : preset == LayoutPreset::Data ? 0.2f : 0.26f;
     ImGuiID bottom = ImGui::DockBuilderSplitNode(center, ImGuiDir_Down, bottomShare, nullptr, &center);
     const ImGuiID bottomRight = ImGui::DockBuilderSplitNode(bottom, ImGuiDir_Right, 0.4f, nullptr, &bottom);
     ImGui::DockBuilderDockWindow(kUiWindow, center); // a tab behind the viewport
@@ -85,6 +85,13 @@ void Editor::setupDefaultLayout(u32 dockId, LayoutPreset preset) {
     m_consoleOpen = true;
     m_consoleFront = 3;
     if (preset == LayoutPreset::Play && projectHas("sim")) openDebugPage(DebugPage::State);
+    if (preset == LayoutPreset::Ui) openUiPanel(); // the UI window in front of the viewport, [Data] beside it for the strings and tuning
+    if (preset == LayoutPreset::Sound && m_audio && projectHas("audio")) { // sound monitor beside a tall [Assets] (previews), the sounds page in [Data]
+        m_soundMonitorOpen = true;
+        m_soundMonitorFront = 3;
+        openDataPage(DataPage::Sounds, 0);
+    }
+    if (preset == LayoutPreset::Data) openDataPage(DataPage::Tuning, 0); // [Data] gets half of the width
     if (preset == LayoutPreset::Build) { // build output and console big at the bottom, the settings window floating
         ImGui::DockBuilderDockWindow("Console###Console", bottom);
         ImGui::DockBuilderDockWindow("Build Output###BuildOutput", bottom);
@@ -143,28 +150,10 @@ void Editor::drawMenuBar() {
     }
     // Every dockable window is here and only here; the other menus hold actions (and dialogs such as Settings and Build Profiles)
     if (ImGui::BeginMenu(tr("Window"))) {
-        commandMenuItem("Viewport", &m_sceneOpen);
-        commandMenuItem("Maximize Viewport", &m_sceneMaximized);
-        if (projectHas("ui")) commandMenuItem("UI", &m_uiWorkspaceOpen);
-        if (projectHas("scene")) commandMenuItem("Scenes", &m_sceneListOpen);
-        ImGui::Separator();
-        commandMenuItem("Assets", &m_assetsOpen);
-        commandMenuItem("Data", &m_dataOpen); // tuning, tables, feedback and sounds are its pages (their commands stay in the palette)
-        commandMenuItem("Previews", &m_previewOpen); // look dev and cutscenes are its pages
-        commandMenuItem("Modules", &m_modulesOpen); // engine and source modules of the project, and the registry
-        ImGui::Separator();
-        commandMenuItem("Console", &m_consoleOpen);
-        commandMenuItem("Build Output", &m_buildOutputOpen);
-        commandMenuItem("Profiler", &m_profilerOpen);
-        commandMenuItem("Memory", &m_memoryOpen);
-        if (m_audio && projectHas("audio")) commandMenuItem("Sound Monitor", &m_soundMonitorOpen);
-        if (projectHas("sim")) commandMenuItem("Simulation State", &m_simStateOpen);
-        commandMenuItem("Tests", &m_testsOpen);
-        commandMenuItem("Balance", &m_balanceOpen);
-        ImGui::Separator();
+        // Layouts first: one pick gives a whole set of windows. Then windows by what they are for
         if (ImGui::BeginMenu(tr("Layout"))) {
-            const char* names[] = {tr("Edit"), tr("Play"), tr("Look Dev"), tr("Build")};
-            for (int i = 0; i < 4; ++i)
+            const char* names[] = {tr("Edit"), tr("Play"), tr("Look Dev"), tr("Build"), tr("UI"), tr("Sounds"), tr("Data")};
+            for (int i = 0; i < 7; ++i)
                 if (ImGui::MenuItem(names[i], nullptr, static_cast<int>(m_layoutPreset) == i)) {
                     m_layoutPreset = static_cast<LayoutPreset>(i);
                     m_layoutReset = true;
@@ -190,7 +179,30 @@ void Editor::drawMenuBar() {
             ImGui::EndDisabled();
             ImGui::EndMenu();
         }
+        ImGui::SeparatorText(tr("Work"));
+        commandMenuItem("Viewport", &m_sceneOpen, icon::kCube);
+        if (projectHas("ui")) commandMenuItem("UI", &m_uiWorkspaceOpen, icon::kPreview);
+        if (projectHas("scene")) commandMenuItem("Scenes", &m_sceneListOpen, icon::kTree);
+        ImGui::SeparatorText(tr("Content"));
+        commandMenuItem("Assets", &m_assetsOpen, icon::kFolder);
+        commandMenuItem("Data", &m_dataOpen, icon::kData); // tuning, tables, feedback and sounds are its pages (their commands stay in the palette)
+        commandMenuItem("Previews", &m_previewOpen, icon::kPreview); // look dev and cutscenes are its pages
+        commandMenuItem("Modules", &m_modulesOpen, "\xEE\xA2\xBD"); // puzzle piece, as in the window title; engine and source modules of the project, and the registry
+        ImGui::SeparatorText(tr("Diagnostics"));
+        commandMenuItem("Console", &m_consoleOpen, icon::kLog);
+        commandMenuItem("Build Output", &m_buildOutputOpen, icon::kBuild);
+        commandMenuItem("Profiler", &m_profilerOpen, icon::kPerformance);
+        // Rarely open in the same session: one level down (the palette still finds them by name)
+        if (ImGui::BeginMenu(tr("More Diagnostics"))) {
+            commandMenuItem("Memory", &m_memoryOpen, icon::kPerformance);
+            if (m_audio && projectHas("audio")) commandMenuItem("Sound Monitor", &m_soundMonitorOpen, icon::kSound);
+            if (projectHas("sim")) commandMenuItem("Simulation State", &m_simStateOpen, icon::kState);
+            commandMenuItem("Tests", &m_testsOpen, icon::kTests);
+            commandMenuItem("Balance", &m_balanceOpen, icon::kBalance);
+            ImGui::EndMenu();
+        }
         ImGui::Separator();
+        commandMenuItem("Maximize Viewport", &m_sceneMaximized);
         commandMenuItem("Command Palette");
         ImGui::EndMenu();
     }

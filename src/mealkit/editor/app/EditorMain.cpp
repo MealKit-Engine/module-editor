@@ -78,6 +78,7 @@ struct Options {
     bool assetGrid = false;
     std::string assetSelect; // --asset-select <path under assets>: shows that file in [Assets] with its preview pane
     std::string openAsset;   // --open-asset <path under assets>: opens it as a double-click in [Assets] would
+    int layoutPreset = -1;        // --layout <0..6>: the [Window] > [Layout] preset the dock starts with (for captures)
     bool sounds = false;          // start with the [Sound] window open
     u32 lookThrough = 0;          // --look-through <id>: the scene view looks through that virtual camera
     std::string lookdevModel;     // --lookdev-model <models/x.glb>: the model shown in [Lookdev] (as if picked in [Assets])
@@ -132,6 +133,7 @@ bool parseArgs(int argc, char** argv, Options& o) {
         else if (a == "--asset-grid") o.assetGrid = true;
         else if (a == "--asset-select" && next(v)) o.assetSelect = v;
         else if (a == "--open-asset" && next(v)) o.openAsset = v;
+        else if (a == "--layout" && next(v)) o.layoutPreset = std::atoi(v);
         else if (a == "--sounds") o.sounds = true;
         else if (a == "--lookdev") o.lookdev = true;
         else if (a == "--look-through" && next(v)) o.lookThrough = static_cast<u32>(std::atoi(v));
@@ -317,6 +319,7 @@ int main(int argc, char** argv) {
     if (opt.assetGrid) editor.openAssetGrid();
     if (!opt.assetSelect.empty()) editor.selectAssetForCapture(opt.assetSelect);
     if (!opt.openAsset.empty()) editor.openAssetForCapture(opt.openAsset);
+    if (opt.layoutPreset >= 0) editor.setLayoutPreset(opt.layoutPreset);
     if (opt.sounds) editor.openSounds();
     if (!opt.lookdevModel.empty()) editor.setLookdevModel(opt.lookdevModel);
     if (opt.lookdevMaterial >= 0) editor.setLookdevMaterial(opt.lookdevMaterial);

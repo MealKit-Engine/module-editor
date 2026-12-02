@@ -62,7 +62,7 @@ void Editor::buildCommands() {
         {"Preferences...", 0, 0, always, [this] { openSettingsPage(SettingsPage::Preferences); }},
         {"Keyboard Shortcuts", ImGuiKey_F1, 0, always, [this] { openSettingsPage(SettingsPage::Shortcuts); }},
         {"Command Palette", ImGuiMod_Ctrl | ImGuiKey_P, 0, always, [this] { m_palette.open(); }},
-        {"Data", 0, 0, always, [this] { m_dataOpen = !m_dataOpen; }},
+        {"Data", ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_4, 0, always, [this] { m_dataOpen = !m_dataOpen; }},
         {"Problems", 0, 0, always, [this] {
              openDebugPage(DebugPage::Log);
              m_problemsShown = true;
@@ -82,7 +82,7 @@ void Editor::buildCommands() {
         {"Sounds", 0, 0, [this] { return m_audio != nullptr; }, [this] { toggleDataPage(DataPage::Sounds, 0); }},
         {"Feedback", 0, 0, always, [this] { toggleDataPage(DataPage::Feedback, 0); }},
         {"Previews", 0, 0, always, [this] { m_previewOpen = !m_previewOpen; }},
-        {"UI", 0, 0, always, [this] { if (m_uiWorkspaceOpen && m_uiPanelOpen) m_uiWorkspaceOpen = false; else openUiPanel(); }},
+        {"UI", ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_2, 0, always, [this] { if (m_uiWorkspaceOpen && m_uiPanelOpen) m_uiWorkspaceOpen = false; else openUiPanel(); }},
         {"Look Dev", 0, 0, always, [this] { openPreviewPage(PreviewPage::LookDev); }},
         {"Preview Cutscene", 0, 0, always, [this] { openPreviewPage(PreviewPage::Cutscene); }},
         {"Effects", 0, 0, always, [this] { toggleDataPage(DataPage::Effects, 0); }},
@@ -115,12 +115,12 @@ void Editor::buildCommands() {
          [this] { openInExplorer(m_project.exportDirectory()); }},
         {"Open Project Folder", 0, 0, [this] { return !m_project.directory.empty(); },
          [this] { openInExplorer(m_project.directory); }},
-        {"Console", 0, 0, always, [this] { m_consoleOpen = !m_consoleOpen; if (m_consoleOpen) m_consoleFront = 3; }},
+        {"Console", ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_5, 0, always, [this] { m_consoleOpen = !m_consoleOpen; if (m_consoleOpen) m_consoleFront = 3; }},
         {"Build Output", 0, 0, always, [this] { m_buildOutputOpen = !m_buildOutputOpen; if (m_buildOutputOpen) m_buildOutputFront = 3; }},
         {"Profiler", 0, 0, always, [this] { m_profilerOpen = !m_profilerOpen; if (m_profilerOpen) m_profilerFront = 3; }},
         {"Simulation State", 0, 0, [this] { return projectHas("sim"); }, [this] { m_simStateOpen = !m_simStateOpen; if (m_simStateOpen) m_simStateFront = 3; }},
-        {"Assets", 0, 0, always, [this] { m_assetsOpen = !m_assetsOpen; }},
-        {"Viewport", 0, 0, editing, [this] { m_sceneOpen = !m_sceneOpen; }},
+        {"Assets", ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_3, 0, always, [this] { m_assetsOpen = !m_assetsOpen; }},
+        {"Viewport", ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_1, 0, editing, [this] { m_sceneOpen = !m_sceneOpen; }},
         {"Memory", 0, 0, always, [this] { toggleDebugPage(DebugPage::Memory); }},
         {"Sound Monitor", 0, 0, [this] { return m_audio != nullptr; }, [this] { toggleDebugPage(DebugPage::Sound); }},
     });
@@ -150,9 +150,9 @@ void Editor::buildCommands() {
 }
 
 // Menu item: name, shortcut, and enabled state come from the command table. Checkmark if selected is given
-void Editor::commandMenuItem(const char* name, const bool* selected) {
+void Editor::commandMenuItem(const char* name, const bool* selected, const char* glyph) {
     MEALKIT_ASSERT(m_commands.find(name)); // names used in menus must be in the command table
-    m_commands.menuItem(name, selected && *selected);
+    m_commands.menuItem(name, selected && *selected, glyph);
 }
 
 void Editor::runShortcuts() {

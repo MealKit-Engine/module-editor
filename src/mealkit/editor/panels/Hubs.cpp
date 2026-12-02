@@ -104,7 +104,19 @@ void Editor::drawDataHub(f64 dt, bool editing) {
     m_dataFocused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
 
     // ---- Left: every data document, with unsaved marks
-    if (beginListPane("##dataList", ImGui::GetFontSize() * 15.0f)) {
+    std::string dataCurrent;
+    switch (m_dataPage) {
+    case DataPage::Tuning: dataCurrent = std::string(tr("Tuning")) + " \xE2\x80\xBA " + (m_dataIndex == 0 ? tr("Game") : tr("Display")); break;
+    case DataPage::Table: dataCurrent = m_tables && m_dataIndex < m_tables->docCount() ? m_tables->docName(m_dataIndex) : std::string(tr("Tables")); break;
+    case DataPage::Feedback: dataCurrent = tr("Feedback"); break;
+    case DataPage::Effects: dataCurrent = tr("Effects"); break;
+    case DataPage::Sounds: dataCurrent = tr("Sounds"); break;
+    }
+    const f32 dataListWidth = ImGui::GetFontSize() * 15.0f;
+    // Folded, undo and redo sit on the same row as the list menu instead of a row of their own
+    const bool dataFolded = listPaneFolded("##dataList", dataListWidth);
+    const f32 stepWidth = (ImGui::GetFrameHeight() + ImGui::GetStyle().ItemSpacing.x) * 2.0f;
+    if (beginListPane("##dataList", dataListWidth, dataCurrent.c_str(), dataFolded ? stepWidth : 0.0f)) {
         auto entry = [this](const std::string& label, DataPage page, int index, bool dirty) {
             const std::string text = label + (dirty ? " *" : "") + "##" + std::to_string(static_cast<int>(page)) + "_" + std::to_string(index);
             if (selectableRow(text.c_str(), m_dataPage == page && m_dataIndex == index)) openDataPage(page, index);
@@ -124,11 +136,8 @@ void Editor::drawDataHub(f64 dt, bool editing) {
         }
         if (m_audio && projectHas("audio")) entry(tr("Sounds"), DataPage::Sounds, 0, false);
     }
-    ImGui::EndChild();
-    ImGui::SameLine();
-
-    // ---- Right: the chosen document
-    if (ImGui::BeginChild("##dataPage")) {
+    endListPane();
+    const auto stepButtons = [this] {
         ImGui::BeginDisabled(!dataCanStep(true));
         if (iconButton(icon::kUndo, tr("Undo"))) dataStep(true);
         ImGui::EndDisabled();
@@ -136,6 +145,22 @@ void Editor::drawDataHub(f64 dt, bool editing) {
         ImGui::BeginDisabled(!dataCanStep(false));
         if (iconButton(icon::kRedo, tr("Redo"))) dataStep(false);
         ImGui::EndDisabled();
+    };
+    if (dataFolded) {
+        ImGui::SameLine();
+        stepButtons();
+    }
+
+    // ---- Right: the chosen document
+    if (ImGui::BeginChild("##dataPage")) {
+        if (!dataFolded) stepButtons();
+        const bool filterable = m_dataPage != DataPage::Sounds && m_dataPage != DataPage::Tuning;
+        if (filterable) { // find (Tuning has its own search) a field by name: the rows that don't match are hidden
+            if (!dataFolded) ImGui::SameLine();
+            ImGui::SetNextItemWidth(-FLT_MIN);
+            ImGui::InputTextWithHint("##dataFilter", tr("Find a field"), m_dataFilter, sizeof(m_dataFilter));
+        }
+        setFieldFilter(filterable ? m_dataFilter : nullptr);
         switch (m_dataPage) {
         case DataPage::Tuning:
             m_tuningPanel.drawContent(m_dataIndex, m_mode == Mode::Play, m_playPlayers > 1, rowIndex());
@@ -153,6 +178,7 @@ void Editor::drawDataHub(f64 dt, bool editing) {
             if (m_audio && m_soundPanel) m_soundPanel->drawPreview(*m_audio);
             break;
         }
+        setFieldFilter(nullptr);
     }
     ImGui::EndChild();
     ImGui::End();
@@ -196,7 +222,9 @@ void Editor::drawSettingsHub() {
     if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && ImGui::IsKeyPressed(ImGuiKey_Escape, false) && !ImGui::IsAnyItemActive() &&
         !m_commands.recording() && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel))
         m_settingsOpen = false;
-    if (beginListPane("##settingsList", ImGui::GetFontSize() * 10.0f)) {
+    const char* settingsNames[] = {tr("Project Settings"), tr("Preferences"), tr("Tools"), tr("Keyboard Shortcuts")};
+    const int settingsAt = std::clamp(static_cast<int>(m_settingsPage), 0, 3);
+    if (beginListPane("##settingsList", ImGui::GetFontSize() * 10.0f, settingsNames[settingsAt])) {
         const auto entry = [this](const std::string& label, SettingsPage page) {
             if (selectableRow((label + "##" + std::to_string(static_cast<int>(page))).c_str(), m_settingsPage == page)) m_settingsPage = page;
         };
@@ -205,8 +233,7 @@ void Editor::drawSettingsHub() {
         entry(tr("Tools"), SettingsPage::Tools);
         entry(tr("Keyboard Shortcuts"), SettingsPage::Shortcuts);
     }
-    ImGui::EndChild();
-    ImGui::SameLine();
+    endListPane();
     if (ImGui::BeginChild("##settingsPage")) {
         switch (m_settingsPage) {
         case SettingsPage::Project:

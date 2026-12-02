@@ -41,15 +41,38 @@ bool isModel(const std::string& name) {
 
 bool isPrefab(const std::string& name) { return lowerExtension(name) == ".prefab"; }
 
-const char* assetIcon(const std::string& name) {
+// One table for what a file extension means in the asset list: filter kind (assetKindName) and icon. The filter and the icon come from the same row,
+// so they cannot disagree. Kinds: 1 models, 2 scenes and prefabs, 3 data and text, 4 sounds, 5 images, 6 other
+struct AssetType {
+    const char* ext;
+    int kind;
+    const char* icon;
+};
+const AssetType kAssetTypes[] = {
+    {".glb", 1, icon::kModel},        {".gltf", 1, icon::kModel},
+    {".scene", 2, icon::kGlobe},      {".prefab", 2, icon::kPrefab},
+    {".wav", 4, icon::kSound},        {".ogg", 4, icon::kSound},      {".mp3", 4, icon::kSound},   {".flac", 4, icon::kSound},
+    {".events", 3, icon::kSound},     // sound events: data to the filter, a speaker to the eye
+    {".hdr", 5, icon::kProbe},        {".cube", 5, icon::kProbe},     {".mkprobe", 6, icon::kProbe},
+    {".png", 5, icon::kImage},     {".jpg", 5, icon::kImage},   {".jpeg", 5, icon::kImage}, {".tga", 5, icon::kImage},
+    {".dds", 5, icon::kImage},     {".ktx", 5, icon::kImage},   {".ktx2", 5, icon::kImage},
+    {".table", 3, icon::kData},       {".tuning", 3, icon::kData},    {".bindings", 3, icon::kData}, {".scatter", 6, icon::kData},
+    {".txt", 3, icon::kDocument},     {".dialogue", 3, icon::kDocument}, {".anim", 3, icon::kDocument}, {".cutscene", 3, icon::kDocument},
+    {".feedback", 3, icon::kEffect}, {".md", 3, icon::kDocument},   {".csv", 3, icon::kDocument},
+    {".ui", 3, icon::kScreen},        {".fx", 3, icon::kEffect},
+    {".otf", 6, icon::kFont},         {".ttf", 6, icon::kFont},
+};
+
+const AssetType* assetTypeOf(const std::string& name) {
     const std::string ext = lowerExtension(name);
-    if (ext == ".glb" || ext == ".gltf") return icon::kModel;
-    if (ext == ".scene") return icon::kGlobe;
-    if (ext == ".prefab") return icon::kPrefab;
-    if (ext == ".txt" || ext == ".dialogue" || ext == ".anim" || ext == ".cutscene" || ext == ".bindings" || ext == ".feedback" ||
-        ext == ".md" || ext == ".csv" || ext == ".table" || ext == ".tuning")
-        return icon::kDocument;
-    return icon::kFlag;
+    for (const AssetType& t : kAssetTypes)
+        if (ext == t.ext) return &t;
+    return nullptr;
+}
+
+const char* assetIcon(const std::string& name) {
+    const AssetType* t = assetTypeOf(name);
+    return t ? t->icon : icon::kDocument; // not kFlag: a flag means "marker" elsewhere
 }
 
 // Kinds for the filter combo; 0 matches everything
@@ -67,18 +90,8 @@ const char* assetKindName(int kind) { // already translated
 }
 
 int assetKindOf(const std::string& name) {
-    const std::string ext = lowerExtension(name);
-    auto in = [&](std::initializer_list<const char*> list) {
-        for (const char* e : list)
-            if (ext == e) return true;
-        return false;
-    };
-    if (in({".glb", ".gltf"})) return 1;
-    if (in({".scene", ".prefab"})) return 2;
-    if (in({".table", ".tuning", ".events", ".bindings", ".feedback", ".anim", ".cutscene", ".dialogue", ".fx", ".ui", ".txt", ".csv", ".md"})) return 3;
-    if (in({".wav", ".ogg", ".mp3", ".flac"})) return 4;
-    if (in({".png", ".jpg", ".jpeg", ".tga", ".hdr", ".dds", ".ktx", ".ktx2", ".cube"})) return 5;
-    return 6;
+    const AssetType* t = assetTypeOf(name);
+    return t ? t->kind : 6;
 }
 
 bool containsNoCase(const std::string& text, const char* needle) {
@@ -265,10 +278,13 @@ void Editor::drawAssetBrowser() {
         m_assetAll.clear(); // read again below only while searching
     }
     if (!m_assetListsLoaded) loadAssetLists();
-    // Left: favorites, recent, then folders. A narrow panel keeps two columns (the list and its details): the folder pane gives way to a
-    // view combo above the files, and the path bar still goes up folder by folder
-    const bool narrow = ImGui::GetContentRegionAvail().x < ImGui::GetFontSize() * 36.0f;
-    if (!narrow && beginListPane("##folders", ImGui::GetFontSize() * 13.0f)) {
+    // Left: favorites, recent, then folders (a narrow panel folds this into a row above the files that opens it as a popup, see beginListPane)
+    const std::string viewName = m_assetView == AssetView::Favorites ? std::string(tr("Favorites"))
+                                 : m_assetView == AssetView::Recent  ? std::string(tr("Recent"))
+                                                                     : (m_assetFolder.empty() ? std::string("assets") : "assets / " + m_assetFolder);
+    if (beginListPane("##folders", ImGui::GetFontSize() * 13.0f, viewName.c_str())) {
+        const AssetView viewBefore = m_assetView;
+        const std::string folderBefore = m_assetFolder;
         if (selectableRow((std::string(icon::kStarFilled) + "  " + tr("Favorites")).c_str(), m_assetView == AssetView::Favorites)) m_assetView = AssetView::Favorites;
         if (selectableRow((std::string(icon::kLog) + "  " + tr("Recent")).c_str(), m_assetView == AssetView::Recent)) m_assetView = AssetView::Recent;
         ImGui::Separator();
@@ -277,28 +293,12 @@ void Editor::drawAssetBrowser() {
             m_assetView = AssetView::Folder;
         }
         drawAssetFolder(root, {});
+        if (listPaneIsPopup() && (m_assetView != viewBefore || m_assetFolder != folderBefore)) ImGui::CloseCurrentPopup(); // tree nodes don't close it
     }
-    if (!narrow) {
-        ImGui::EndChild();
-        ImGui::SameLine();
-    }
+    endListPane();
     // Right: files (drag models/prefabs into the scene view, double-click scenes to open)
     if (ImGui::BeginChild("##files")) {
         const std::string folder = m_assetFolder.empty() ? root : root + MEALKIT_SEP + toNative(m_assetFolder);
-        if (narrow) {
-            const char* views[] = {tr("Favorites"), tr("Recent"), "assets"};
-            const int current = m_assetView == AssetView::Favorites ? 0 : m_assetView == AssetView::Recent ? 1 : 2;
-            ImGui::SetNextItemWidth(ImGui::GetFontSize() * 9.0f);
-            if (beginCombo("##assetView", views[current])) {
-                if (ImGui::Selectable(views[0], current == 0)) m_assetView = AssetView::Favorites;
-                if (ImGui::Selectable(views[1], current == 1)) m_assetView = AssetView::Recent;
-                if (ImGui::Selectable(views[2], current == 2)) {
-                    m_assetView = AssetView::Folder;
-                    m_assetFolder.clear();
-                }
-                ImGui::EndCombo();
-            }
-        }
         // Path bar: every part is a button that goes up to that folder
         if (m_assetView == AssetView::Folder) {
             if (ImGui::SmallButton("assets")) m_assetFolder.clear();
@@ -366,7 +366,7 @@ void Editor::drawAssetBrowser() {
         }
         // The file list scrolls on its own, with the preview pane on its right (the window is wide and short)
         // At most half the width: a fixed 22 font heights left the list a sliver (or nothing) in a narrow window
-        const f32 previewWidth = m_assetSelected.empty() ? 0.0f : std::min(ImGui::GetFontSize() * 22.0f, ImGui::GetContentRegionAvail().x * 0.5f);
+        const f32 previewWidth = m_assetSelected.empty() && m_assetPinned.empty() ? 0.0f : std::min(ImGui::GetFontSize() * 22.0f, ImGui::GetContentRegionAvail().x * 0.5f);
         ImGui::BeginChild("##assetList", ImVec2(-previewWidth, 0.0f));
         // What is listed: the folder's files, or every match across assets while searching, or the favorites / recent lists
         std::vector<std::string> entries;
@@ -380,7 +380,35 @@ void Editor::drawAssetBrowser() {
             if (listed == m_assetFiles.end()) listed = m_assetFiles.emplace(folder, listFiles(folder)).first;
             for (const std::string& name : listed->second) entries.push_back(m_assetFolder.empty() ? name : m_assetFolder + "/" + name);
         }
-        if (entries.empty()) ImGui::TextDisabled("%s", tr("Nothing to show"));
+        // Subfolders come first in a plain folder view, so a panel without the folder tree (narrow) can still go down and up
+        size_t folderRows = 0;
+        if (!searching && m_assetView == AssetView::Folder) {
+            auto folderRow = [&](const std::string& label, const std::string& target, const char* id) {
+                ImGui::PushID(id);
+                ++folderRows;
+                if (selectableRow((std::string(icon::kFolder) + "  " + label).c_str(), false, ImGuiSelectableFlags_AllowDoubleClick) &&
+                    ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+                    m_assetFolder = target;
+                    m_assetSelected.clear();
+                }
+                ImGui::PopID();
+            };
+            if (!m_assetFolder.empty()) {
+                const size_t up = m_assetFolder.rfind('/');
+                const std::string parent = up == std::string::npos ? std::string() : m_assetFolder.substr(0, up);
+                folderRow("..", parent, "##up");
+                if (ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows) && !ImGui::GetIO().WantTextInput && ImGui::IsKeyPressed(ImGuiKey_Backspace)) {
+                    m_assetFolder = parent;
+                    m_assetSelected.clear();
+                }
+            }
+            auto dirs = m_assetDirs.find(folder);
+            if (dirs == m_assetDirs.end()) dirs = m_assetDirs.emplace(folder, listDirectories(folder)).first;
+            const std::vector<std::string> subfolders = dirs->second;
+            for (const std::string& d : subfolders)
+                if (d[0] != '.') folderRow(d, m_assetFolder.empty() ? d : m_assetFolder + "/" + d, d.c_str());
+        }
+        if (entries.empty() && folderRows == 0) ImGui::TextDisabled("%s", tr("Nothing to show"));
         size_t shown = 0;
         for (const std::string& relative : entries) {
             const size_t slashAt = relative.rfind('/');
@@ -441,6 +469,7 @@ void Editor::drawAssetBrowser() {
                 }
                 if (ImGui::MenuItem(tr("Find Uses"))) findAssetUses(relative);
                 if (textFile(name) && ImGui::MenuItem(tr("Open as Text"))) m_textEditor.open(itemFolder + MEALKIT_SEP + name, relative);
+                if (ImGui::MenuItem(tr("Open with System Program"))) openInExplorer(itemFolder + MEALKIT_SEP + name); // the user's own editor / IDE
                 if (lowerExtension(name) == ".scene" && hasSceneTool() && ImGui::MenuItem(tr("Open in MkRender"))) openInSceneTool(relative);
                 ImGui::EndPopup();
             }
@@ -516,10 +545,19 @@ static void budgetRow(const char* label, u32 used, u32 limit) {
 // with), a sound's waveform with a play button, and the size of any file
 void Editor::drawAssetPreview(const std::string& root) {
     ImGui::BeginChild("##assetPreview", ImVec2(0.0f, 0.0f), ImGuiChildFlags_Borders);
-    const std::string& relative = m_assetSelected;
+    const std::string& relative = m_assetPinned.empty() ? m_assetSelected : m_assetPinned; // a pinned file stays in the preview while another is selected
     const std::string full = root + MEALKIT_SEP + toNative(relative);
     const size_t slash = relative.rfind('/');
     const std::string name = slash == std::string::npos ? relative : relative.substr(slash + 1);
+    {
+        const bool pinned = !m_assetPinned.empty();
+        ImGui::PushID("##pin");
+        if (pinned) ImGui::PushStyleColor(ImGuiCol_Text, color::kChanged);
+        if (iconButton(icon::kLock, pinned ? tr("Unpin the preview") : tr("Pin the preview (it stays while you pick other files)"))) m_assetPinned = pinned ? std::string() : m_assetSelected;
+        if (pinned) ImGui::PopStyleColor();
+        ImGui::PopID();
+        ImGui::SameLine();
+    }
     ImGui::TextUnformatted(relative.c_str());
     if (FILE* f = openFile(full, "rb")) {
         fseek(f, 0, SEEK_END);

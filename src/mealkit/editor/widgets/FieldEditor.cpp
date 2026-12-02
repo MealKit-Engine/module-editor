@@ -345,9 +345,19 @@ bool drawRowRef(const char* label, const ValueInfo& v, void* data, const FieldCo
     return changed;
 }
 
+std::string g_fieldFilter; // lower case
+
+bool matchesFieldFilter(const char* label) {
+    if (g_fieldFilter.empty()) return true;
+    std::string s(label, ImGui::FindRenderedTextEnd(label));
+    std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return s.find(g_fieldFilter) != std::string::npos;
+}
+
 bool drawValue(const char* label, const char* name, const ValueInfo& v, void* data, const FieldContext* context,
                const char* tooltip = nullptr, const FieldLabel* attributes = nullptr) {
     bool changed = false;
+    if (label[0] != '#' && v.kind != Kind::Struct && v.kind != Kind::Array && v.kind != Kind::Container && !matchesFieldFilter(label)) return false;
     // Scalars get a name column; "##" labels are table cells, and structs/arrays/Pools have their own rows
     std::string hidden;
     if (label[0] != '#' && v.kind != Kind::Struct && v.kind != Kind::Array && v.kind != Kind::Container) {
@@ -749,6 +759,11 @@ bool drawFields(const TypeInfo& type, void* data, const FieldContext* context) {
     return changed;
 }
 
+void setFieldFilter(const char* text) {
+    g_fieldFilter = text ? text : "";
+    std::transform(g_fieldFilter.begin(), g_fieldFilter.end(), g_fieldFilter.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+}
+
 std::string propertyRow(const char* label, const char* tooltip) {
     const ImGuiStyle& style = ImGui::GetStyle();
     const f32 font = ImGui::GetFontSize();
@@ -774,7 +789,15 @@ std::string propertyRow(const char* label, const char* tooltip) {
     const f32 needed = left - start + size.x + style.ItemInnerSpacing.x + style.ItemSpacing.x;
     // A name that would be cut by the half-window cap goes above its value instead (full width for both); it stays out of the
     // shared column so one long name doesn't widen every other row
-    if (needed > std::max(font * 5.0f, region * 0.5f)) {
+    // The cap: half the window, but never so much that the value gets fewer than 12 font heights (a narrow window moves names above their values early)
+    const f32 nameCap = std::max(font * 5.0f, std::min(region * 0.5f, region - font * 12.0f));
+    // Above or beside is decided once per window, from its width with a margin on the way back (a window dragged across the edge doesn't flicker),
+    // so all rows of a window stack the same way. A name too long for the column is cut with an ellipsis, not moved
+    const ImGuiID stackKey = ImHashStr("##propertyStacked", 0, seed);
+    const bool wasStacked = storage->GetInt(stackKey, 0) != 0;
+    const bool stacked = region < font * (wasStacked ? 26.0f : 24.0f);
+    if (storage->GetInt(frameKey, -1) == frame) storage->SetInt(stackKey, stacked ? 1 : 0);
+    if (stacked) {
         ImGui::AlignTextToFramePadding();
         ImGui::TextUnformatted(label, end);
         if (tooltip && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort | ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", tooltip);
@@ -783,7 +806,7 @@ std::string propertyRow(const char* label, const char* tooltip) {
     }
     storage->SetFloat(thisKey, std::max(storage->GetFloat(thisKey, 0.0f), needed));
     const f32 longest = std::max(storage->GetFloat(lastKey, 0.0f), needed);
-    const f32 column = std::clamp(longest, font * 5.0f, std::max(font * 5.0f, region * 0.5f));
+    const f32 column = std::clamp(longest, font * 5.0f, nameCap);
     const f32 valueX = std::max(start + std::floor(column), left + font * 3.0f);
 
     const f32 width = valueX - left - style.ItemInnerSpacing.x;
@@ -1111,14 +1134,75 @@ bool selectableRow(const char* label, bool selected, ImGuiSelectableFlags flags,
     return clicked;
 }
 
-bool beginListPane(const char* id, f32 width) {
+namespace {
+enum class ListMode : char { Child, ComboOpen, ComboClosed };
+std::vector<std::string> g_foldedLists; // list panes folded by hand
+std::vector<ListMode> g_listModes; // one per open list pane (a pane inside another pane's page is rare but legal)
+} // namespace
+
+namespace {
+// Folds below 28 font heights of room for the details, unfolds again from 30 (no flicker at the edge). One latch per pane id
+bool tightPane(const char* id, f32 width, bool update) {
+    ImGuiStorage* storage = ImGui::GetStateStorage();
+    const ImGuiID key = ImGui::GetID(id);
+    const f32 font = ImGui::GetFontSize();
+    const bool was = storage->GetInt(key, 0) != 0;
+    const bool tight = ImGui::GetContentRegionAvail().x < width + font * (was ? 30.0f : 28.0f);
+    if (update) storage->SetInt(key, tight ? 1 : 0);
+    return tight;
+}
+} // namespace
+
+bool listPaneFolded(const char* id, f32 width) {
+    return std::find(g_foldedLists.begin(), g_foldedLists.end(), id) != g_foldedLists.end() || tightPane(id, width, true);
+}
+
+bool beginListPane(const char* id, f32 width, const char* current, f32 reserve) {
+    // A list+details window: wide, the list stays on the left (drag to resize). Narrow, it folds into one row (the chosen item and a chevron)
+    // that opens the same list as a popup, and the details get the whole width. The details need about 28 font heights beside the list
+    const f32 font = ImGui::GetFontSize();
+    const auto folded = std::find(g_foldedLists.begin(), g_foldedLists.end(), id);
+    const bool tight = current && tightPane(id, width, true);
+    if (current && (tight || folded != g_foldedLists.end())) {
+        if (!tight) { // folded by hand in a window with room: the button that brings the list back
+            ImGui::PushID(id);
+            if (iconButton(icon::kListShow, tr("Show the list"))) g_foldedLists.erase(std::find(g_foldedLists.begin(), g_foldedLists.end(), id));
+            ImGui::PopID();
+            ImGui::SameLine();
+        }
+        ImGui::SetNextItemWidth(reserve > 0.0f ? -reserve : -FLT_MIN);
+        const bool open = beginCombo(id, current);
+        g_listModes.push_back(open ? ListMode::ComboOpen : ListMode::ComboClosed);
+        return open;
+    }
+    if (current) g_listModes.push_back(ListMode::Child);
     // Applied every frame: a list dragged wide (the width is kept in imgui.ini) or a window made narrow can't push the right pane out
-    const f32 maxWidth = std::max(ImGui::GetContentRegionAvail().x * 0.4f, ImGui::GetFontSize() * 3.0f);
-    ImGui::SetNextWindowSizeConstraints(ImVec2(ImGui::GetFontSize() * 3.0f, 0.0f), ImVec2(maxWidth, FLT_MAX));
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(ImGui::GetFontSize() * 0.4f, 0.0f));
+    const f32 maxWidth = std::max(ImGui::GetContentRegionAvail().x * 0.4f, font * 3.0f);
+    ImGui::SetNextWindowSizeConstraints(ImVec2(font * 3.0f, 0.0f), ImVec2(maxWidth, FLT_MAX));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(font * 0.4f, 0.0f));
     const bool open = ImGui::BeginChild(id, ImVec2(std::min(width, maxWidth), 0.0f), ImGuiChildFlags_ResizeX | ImGuiChildFlags_AlwaysUseWindowPadding);
     ImGui::PopStyleVar();
+    if (open && current) {
+        ImGui::PushID(id);
+        if (iconButton(icon::kListHide, tr("Hide the list (a menu above the details lists it)"))) g_foldedLists.push_back(id);
+        ImGui::PopID();
+    }
     return open;
+}
+
+const std::vector<std::string>& foldedListPanes() { return g_foldedLists; }
+void setFoldedListPanes(const std::vector<std::string>& ids) { g_foldedLists = ids; }
+
+bool listPaneIsPopup() { return !g_listModes.empty() && g_listModes.back() == ListMode::ComboOpen; }
+
+void endListPane() {
+    const ListMode mode = g_listModes.empty() ? ListMode::Child : g_listModes.back();
+    if (!g_listModes.empty()) g_listModes.pop_back();
+    if (mode == ListMode::ComboOpen) ImGui::EndCombo();
+    else if (mode == ListMode::Child) {
+        ImGui::EndChild();
+        ImGui::SameLine(); // the details go on its right; after the folded row they go below it
+    }
 }
 
 void sameLineOrWrap(f32 width) {

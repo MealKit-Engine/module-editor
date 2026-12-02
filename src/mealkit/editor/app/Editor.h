@@ -56,7 +56,7 @@ enum class Mode { Edit, Play };
 
 // Path relative to root ('/' separated) if the file is inside the root folder, empty string if outside
 std::string relativeTo(const std::string& root, const std::string& path);
-enum class LayoutPreset { Edit, Play, LookDev, Build }; // [Window] > [Layout]
+enum class LayoutPreset { Edit, Play, LookDev, Build, Ui, Sound, Data }; // [Window] > [Layout]
 
 class Editor {
 public:
@@ -130,6 +130,7 @@ public:
         if (m_feedbackPanel) m_feedbackPanel->setEventType(type);
     }
     void openFeedback() { openDataPage(DataPage::Feedback, 0); } // for automated tests
+    void setLayoutPreset(int index) { m_layoutPreset = static_cast<LayoutPreset>(index); m_layoutReset = true; }
     void openUiPanel() {
         m_uiWorkspaceOpen = true;
         m_uiFrontFrames = 30;
@@ -277,6 +278,7 @@ private:
     enum class AssetView { Folder, Favorites, Recent };
     AssetView m_assetView = AssetView::Folder;
     char m_assetSearch[64] = {};
+    std::string m_assetPinned; // [Assets] preview: the file kept in the preview (empty: it follows the selection)
     int m_assetKind = 0; // 0 = all kinds, see assetKindName in assets/AssetBrowser.cpp
     std::vector<std::string> m_assetFavorites, m_assetRecent; // relative to assets; recent newest first
     std::vector<std::string> m_assetAll; // every file under assets, read with the once-a-second scan (for search)
@@ -325,7 +327,7 @@ private:
     void closePanelsOfMissingModules();
     bool m_projectAllModules = true;
     std::vector<std::string> m_projectModules;
-    void commandMenuItem(const char* name, const bool* selected = nullptr);
+    void commandMenuItem(const char* name, const bool* selected = nullptr, const char* glyph = nullptr);
     void runShortcuts();
     void drawCommandPalette();
     void drawShortcutHelp(); // F1 / [Settings] > Keyboard Shortcuts: click a key to rebind it
@@ -534,6 +536,7 @@ private:
     void updateProblems(f64 dt);
     void runTestInput();
     char m_fieldSearch[64] = {};
+    char m_dataFilter[48] = {}; // [Data] window: shows only the fields whose name contains this
     std::string m_layoutLoad; // saved layout to read before the next frame
     std::string m_panelStatePath; // build\editor\panels.txt (empty = not kept)
     void loadPanelState();

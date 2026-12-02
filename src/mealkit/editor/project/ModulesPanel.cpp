@@ -843,9 +843,8 @@ void ModulesPanel::draw(const ProjectInfo& project, const std::string& engineDir
     const bool showLog = !m_log.empty() && !m_confirmUpdateAll;
     const ImVec2 bodySize(0.0f, showLog ? std::max(ImGui::GetContentRegionAvail().y - logHeight, logHeight) : 0.0f);
     if (ImGui::BeginChild(showLog ? "##bodyLog" : "##body", bodySize, showLog ? ImGuiChildFlags_ResizeY : ImGuiChildFlags_None)) {
-        if (beginListPane("##moduleList", ImGui::GetFontSize() * 20.0f)) drawList();
-        ImGui::EndChild();
-        ImGui::SameLine();
+        if (beginListPane("##moduleList", ImGui::GetFontSize() * 20.0f, tr("Modules"))) drawList();
+        endListPane();
         if (ImGui::BeginChild("##moduleDetails", ImVec2(0.0f, 0.0f), ImGuiChildFlags_AlwaysUseWindowPadding)) drawDetails(editing && !busy);
         ImGui::EndChild();
     }

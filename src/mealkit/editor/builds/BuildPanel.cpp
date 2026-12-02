@@ -484,7 +484,9 @@ bool BuildPanel::drawSettings(bool* open, bool editing, const ProjectInfo& proje
     const std::string dir = buildProfileDirectory(project.directory);
 
     // Left: the profiles. The star is the active one (Ctrl+B); a profile for another OS is dimmed
-    if (beginListPane("##profiles", font * 13.0f)) {
+    const BuildProfile* shownProfile = findProfile(m_viewId);
+    const std::string profileName = shownProfile ? shownProfile->title() : std::string(tr("Release"));
+    if (beginListPane("##profiles", font * 13.0f, profileName.c_str())) {
         ImGui::TextDisabled("%s", tr("Profiles"));
         if (m_profiles.empty()) { // the plain release build stands in until there are profiles
             ImGui::Selectable((std::string(icon::kStarFilled) + "  " + tr("Release") + "###release").c_str(), true);
@@ -551,8 +553,7 @@ bool BuildPanel::drawSettings(bool* open, bool editing, const ProjectInfo& proje
         }
         ImGui::EndDisabled();
     }
-    ImGui::EndChild();
-    ImGui::SameLine();
+    endListPane();
 
     // Right: game settings, the shown profile, its build state and the buttons (kept at the bottom)
     const f32 footer = ImGui::GetFrameHeightWithSpacing() * 2.0f + ImGui::GetStyle().ItemSpacing.y * 2.0f;
