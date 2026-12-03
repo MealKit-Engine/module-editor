@@ -131,7 +131,9 @@ void drawReadOnlyValue(const char* label, const char* name, const ValueInfo& v, 
                     const std::string item =
                         "#" + trf("%u (generation %u)", static_cast<unsigned>(slot), static_cast<unsigned>(v.ops->generation(data, slot)));
                     ImGui::PushID(static_cast<int>(slot));
-                    drawReadOnlyValue(item.c_str(), name, *v.element, v.ops->item(data, slot), path + "[" + std::to_string(slot) + "]");
+                    // a container of different item types (module components) names the type per slot
+                    const ValueInfo& element = v.ops->element ? *v.ops->element(data, slot) : *v.element;
+                    drawReadOnlyValue(item.c_str(), name, element, v.ops->item(data, slot), path + "[" + std::to_string(slot) + "]");
                     ImGui::PopID();
                 }
             }

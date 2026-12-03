@@ -1,6 +1,7 @@
 #include "mealkit/editor/app/Editor.h"
 #include "mealkit/editor/builds/SharedBuild.h"
 #include "mealkit/editor/app/EditorColors.h"
+#include "mealkit/core/Composition.h"
 #include "mealkit/core/Log.h"
 #include "mealkit/core/Memory.h"
 #include "mealkit/core/Profile.h"
@@ -588,6 +589,10 @@ void Editor::drawState() {
     ImGui::TextDisabled(tr("%s (read-only)"), m_stateView.type->name);
     drawStateGraphs();
     drawFieldsReadOnly(*m_stateView.type, m_stateView.data, [this](const std::string& path) { watchStatePath(path); });
+    if (!systems::flowTrace().empty() && ImGui::CollapsingHeader(tr("Flow rows run (newest first)"))) {
+        const std::vector<systems::FlowTrace>& trace = systems::flowTrace();
+        for (size_t i = trace.size(); i-- > 0;) ImGui::TextWrapped("%u  %s", static_cast<unsigned>(trace[i].tick), trace[i].text.c_str());
+    }
 }
 
 void Editor::updateTitle() {
