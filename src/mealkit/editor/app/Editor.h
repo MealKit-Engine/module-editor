@@ -9,6 +9,7 @@
 #include "mealkit/feedback/Feedback.h"
 #include "mealkit/render/ModelDraw.h" // asset::ModelCache + its drawing
 #include "mealkit/camera/Brain.h"
+#include "mealkit/core/Composition.h"
 #include "mealkit/editor/builds/BuildPanel.h"
 #include "mealkit/editor/panels/TestsPanel.h"
 #include "mealkit/editor/panels/BalancePanel.h"
@@ -101,8 +102,18 @@ public:
     void setProjectSettingsType(const reflect::TypeInfo* type) { m_projectPanel.setGameType(type); }
     // Opens the [Project Settings] window (for automated tests)
     void openProjectSettings() { openSettingsPage(SettingsPage::Project); m_settingsFrontFrames = 30; }
+    // Systems of the game DLL (MEALKIT_SYSTEM) for the [Data] Composition page (nullptr before unloading the DLL)
+    void setSystems(const std::vector<systems::Info>* list) {
+        m_systems = list;
+        m_composition.dirty = true;
+    }
+    // Names for pick=list:<name> fields: "flow.when", "flow.run" (of the systems game.compose uses), "flow.from"
+    std::vector<std::string> pickList(const std::string& name) const;
+    void openComposition() { openDataPage(DataPage::Composition, 0); m_dataFrontFrames = 30; } // --composition (automated capture)
     // Definition data tables registered by the game ([Tables] panel, nullptr before unloading the DLL. Values are kept as text)
     void setTables(const reflect::TableList* tables) {
+        m_tableList = tables;
+        m_composition.dirty = true;
         if (m_tables) m_tables->setTables(tables);
     }
     // When play starts: saves edited tables (the game reads them from files when a match starts)
@@ -512,7 +523,7 @@ private:
     void setupTextEditor();
     void openAsset(const std::string& relative, const std::string& fullPath); // asset browser double-click
     // [Data] window (panels/Hubs.cpp)
-    enum class DataPage { Tuning, Table, Feedback, Effects, Sounds };
+    enum class DataPage { Tuning, Table, Feedback, Effects, Sounds, Composition };
     void openDataPage(DataPage page, int index);
     void toggleDataPage(DataPage page, int index);
     void drawDataHub(f64 dt, bool editing);
@@ -523,6 +534,19 @@ private:
     DataPage m_dataPage = DataPage::Tuning;
     int m_dataIndex = 0;
     int m_dataFrontFrames = 0;
+    // [Data] Composition page (panels/CompositionPage.cpp): assets/game.compose and tables/flow.table as last read
+    struct CompositionState {
+        bool present = false; // the project has assets/game.compose
+        bool dirty = true;    // read again now
+        std::string path, source;
+        systems::Composition data;
+        std::vector<std::string> errors, froms;
+    };
+    void readComposition();
+    void drawCompositionPage(bool editing);
+    const std::vector<systems::Info>* m_systems = nullptr;
+    const reflect::TableList* m_tableList = nullptr;
+    CompositionState m_composition;
     // [Problems] window
     struct Problem {
         bool error = true; // false = warning

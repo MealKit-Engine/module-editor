@@ -87,6 +87,7 @@ struct Options {
     i32 pixel[2] = {-1, -1};      // --pixel x,y: pixel inspector on the scene view at that window pixel (every frame; captures show the readout)
     i32 lookdevPixel[2] = {-1, -1}; // --lookdev-pixel x,y: the same on the [Lookdev] image, in image pixels
     bool lookdev = false;         // --lookdev: start with the [Lookdev] window open (the model picked in [Assets], or --lookdev-model)
+    bool composition = false;
     bool feedback = false;        // start with the [Feedback] window open
     std::string palette;          // --palette <text>: start with the command palette open with this text
     std::vector<std::string> commands; // --command "<English name>": run a command from the command table right after start (can be given multiple times)
@@ -145,6 +146,7 @@ bool parseArgs(int argc, char** argv, Options& o) {
         else if (a == "--palette" && next(v)) o.palette = v;
         else if (a == "--command" && next(v)) o.commands.push_back(v);
         else if (a == "--feedback") o.feedback = true;
+        else if (a == "--composition") o.composition = true;
         else if (a == "--ui") o.uiTab = true;
         else if (a == "--scene" && next(v)) o.scenePath = v;
         else if (a == "--lang" && next(v)) o.language = v;
@@ -164,7 +166,7 @@ bool parseArgs(int argc, char** argv, Options& o) {
             std::printf(
                 "Usage: MealKitEditor [--project <folder>] [scene file] [--bodies n] [--debug]\n"
                 "  automation: --frames n --capture png --play [--players n] --replay rec --bot --export --build-game --upgrade\n"
-                "              --project-settings --asset-select <path> --open-asset <path> --tables --sounds --lookdev [--lookdev-model <model>] [--lookdev-material <n>] [--lookdev-pixel x,y] [--pixel x,y] --look-through <id> --cutscene <name> --palette <text> --command <name> --feedback --ui --ui-check --ui-render <ui/x.ui> <png>\n"
+                "              --project-settings --asset-select <path> --open-asset <path> --tables --sounds --lookdev [--lookdev-model <model>] [--lookdev-material <n>] [--lookdev-pixel x,y] [--pixel x,y] --look-through <id> --cutscene <name> --palette <text> --command <name> --feedback --composition --ui --ui-check --ui-render <ui/x.ui> <png>\n"
                 "  tools: --tool-path <folder> (repeatable) --list-tools\n"
                 "  without --project: starts MealKit Manager (%%LOCALAPPDATA%%\\MealKit\\manager), which lists, makes and opens projects\n"
                 "  player window: --player-window --project <folder> [--player-index n] [--view-tuning <file>]\n"
@@ -296,6 +298,7 @@ int main(int argc, char** argv) {
     if (!editor.init(window, renderer, scenePath, models)) MEALKIT_FATAL("Editor initialization failed");
     editor.setAudio(&audio);
     editor::setSoundEventSource([&audio] { return audio.eventNames(); }); // pick=sound fields
+    editor::setPickLists([&editor](const std::string& name) { return editor.pickList(name); }); // pick=list:<name>
     editor::setPickPreview([&audio, &feedback, &editor](const std::string& pick, const std::string& value) {
         if (pick == "sound") audio.play2D(value);
         else if (pick.rfind("effects", 0) == 0) feedback.playEffect(value, editor.previewPoint());
@@ -329,6 +332,7 @@ int main(int argc, char** argv) {
     if (opt.lookThrough) editor.lookThrough(opt.lookThrough);
     if (!opt.cutscene.empty()) editor.previewCutscene(opt.cutscene);
     if (opt.feedback) editor.openFeedback();
+    if (opt.composition) editor.openComposition();
     if (opt.uiTab) editor.openUiPanel();
     if (opt.play) editor.requestPlay();
     if (!opt.replayPath.empty()) editor.requestReplay(opt.replayPath);
@@ -344,6 +348,7 @@ int main(int argc, char** argv) {
         editor.setViewTuningType(nullptr);
         editor.setProjectSettingsType(nullptr);
         editor.setTables(nullptr);
+        editor.setSystems(nullptr);
         editor.setEventType(nullptr);
         const bool loaded = host.load(dllPath, loadError);
         if (host.loaded()) {
@@ -354,6 +359,9 @@ int main(int argc, char** argv) {
             static const reflect::TableList kNoTables;
             editor.setTables(host.module()->tables ? host.module()->tables() : &kNoTables);
             editor.setEventType(host.module()->eventType ? host.module()->eventType() : nullptr);
+            editor.setSystems(host.module()->moduleSystems ? host.module()->moduleSystems() : nullptr);
+            scene::writeSystems(project.directory + MEALKIT_SEP "build" MEALKIT_SEP "editor" MEALKIT_SEP "systems.txt",
+                                host.module()->moduleSystems ? host.module()->moduleSystems() : nullptr);
             editor.setProjectSettingsType(host.module()->projectSettingsType ? host.module()->projectSettingsType()
                                                                              : nullptr);
         }
@@ -513,6 +521,7 @@ int main(int argc, char** argv) {
     editor.setViewTuningType(nullptr);
     editor.setProjectSettingsType(nullptr);
     editor.setTables(nullptr);
+    editor.setSystems(nullptr);
     editor.setEventType(nullptr);
     host.unload();
     editor.shutdown();

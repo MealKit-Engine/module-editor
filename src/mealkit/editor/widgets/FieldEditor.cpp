@@ -159,6 +159,7 @@ void drawReadOnlyValue(const char* label, const char* name, const ValueInfo& v, 
 }
 
 std::function<std::vector<std::string>()> g_soundEvents;
+std::function<std::vector<std::string>(const std::string&)> g_lists;
 std::function<void(const std::string&, const std::string&)> g_pickPreview;
 std::function<void(const char*, const char*)> g_findInCode;
 
@@ -235,6 +236,8 @@ const std::vector<std::string>& pickChoices(const std::string& pick) {
     entry.names.clear();
     if (pick == "sound") {
         if (g_soundEvents) entry.names = g_soundEvents();
+    } else if (pick.rfind("list:", 0) == 0) {
+        if (g_lists) entry.names = g_lists(pick.substr(5));
     } else {
         const size_t colon = pick.find(':');
         const std::string folder = pick.substr(0, colon), extension = colon == std::string::npos ? std::string() : pick.substr(colon + 1);
@@ -253,7 +256,8 @@ bool drawPicker(const char* label, std::string& value, const std::string& pick) 
     const std::vector<std::string>& names = pickChoices(pick);
     if (names.empty()) return inputString(label, value); // nothing to pick from (no audio, no folder)
     bool dropped = false;
-    if (g_pickPreview) ImGui::SetNextItemWidth(-(ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x));
+    const bool previews = g_pickPreview && pick.rfind("list:", 0) != 0; // a list of names has nothing to play or show
+    if (previews) ImGui::SetNextItemWidth(-(ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x));
     const bool found = value.empty() || std::find(names.begin(), names.end(), value) != names.end();
     if (!found) ImGui::PushStyleColor(ImGuiCol_Text, color::kDanger);
     const std::string preview = value.empty() ? std::string(tr("(none)")) : value + (found ? "" : " (?)");
@@ -272,7 +276,7 @@ bool drawPicker(const char* label, std::string& value, const std::string& pick) 
         ImGui::EndDragDropTarget();
     }
     const auto previewButton = [&] {
-        if (!g_pickPreview) return;
+        if (!previews) return;
         ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
         ImGui::BeginDisabled(value.empty());
         if (ImGui::ArrowButton("##pickPreview", ImGuiDir_Right)) g_pickPreview(pick, value);
@@ -622,6 +626,7 @@ FieldLabel splitFieldLabel(const char* label) {
 
 void setSoundEventSource(std::function<std::vector<std::string>()> source) { g_soundEvents = std::move(source); }
 void setPickPreview(std::function<void(const std::string&, const std::string&)> preview) { g_pickPreview = std::move(preview); }
+void setPickLists(std::function<std::vector<std::string>(const std::string&)> source) { g_lists = std::move(source); }
 void setFindInCode(std::function<void(const char*, const char*)> find) { g_findInCode = std::move(find); }
 
 void collectRequired(const TypeInfo& type, const void* data, const std::string& where, std::vector<std::string>& out) {

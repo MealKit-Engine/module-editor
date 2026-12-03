@@ -319,6 +319,9 @@ void Editor::updateProblems(f64 dt) {
     if (m_uiPanel) m_uiPanel->collectBindingProblems(m_mode == Mode::Edit ? nullptr : m_gameUi, required);
     for (const std::string& text : required) m_problems.push_back({false, trf("UI binding has no field: %s", text.c_str()), DataPage::Sounds, -1, 0});
 
+    readComposition();
+    for (const std::string& text : m_composition.errors) m_problems.push_back({true, text, DataPage::Composition, 0, 0});
+
     const data::TableIndexList& index = rowIndex();
     if (index.empty()) return; // no tables panel, or no tables open
     std::vector<std::pair<int, std::string>> tableProblems;

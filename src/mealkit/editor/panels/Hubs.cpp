@@ -84,7 +84,8 @@ void Editor::dataStep(bool back) {
     case DataPage::Effects:
         if (m_feedbackPanel) m_feedbackPanel->stepEffect(back);
         break;
-    case DataPage::Sounds: break;
+    case DataPage::Sounds:
+    case DataPage::Composition: break; // the order is written at once; the arrows put it back
     }
 }
 
@@ -111,6 +112,7 @@ void Editor::drawDataHub(f64 dt, bool editing) {
     case DataPage::Feedback: dataCurrent = tr("Feedback"); break;
     case DataPage::Effects: dataCurrent = tr("Effects"); break;
     case DataPage::Sounds: dataCurrent = tr("Sounds"); break;
+    case DataPage::Composition: dataCurrent = tr("Composition"); break;
     }
     const f32 dataListWidth = ImGui::GetFontSize() * 15.0f;
     // Folded, undo and redo sit on the same row as the list menu instead of a row of their own
@@ -135,6 +137,10 @@ void Editor::drawDataHub(f64 dt, bool editing) {
             entry(tr("Effects"), DataPage::Effects, 0, false);
         }
         if (m_audio && projectHas("audio")) entry(tr("Sounds"), DataPage::Sounds, 0, false);
+        if (m_composition.present) {
+            ImGui::SeparatorText(tr("Rules"));
+            entry(tr("Composition"), DataPage::Composition, 0, false);
+        }
     }
     endListPane();
     const auto stepButtons = [this] {
@@ -154,7 +160,7 @@ void Editor::drawDataHub(f64 dt, bool editing) {
     // ---- Right: the chosen document
     if (ImGui::BeginChild("##dataPage")) {
         if (!dataFolded) stepButtons();
-        const bool filterable = m_dataPage != DataPage::Sounds && m_dataPage != DataPage::Tuning;
+        const bool filterable = m_dataPage != DataPage::Sounds && m_dataPage != DataPage::Tuning && m_dataPage != DataPage::Composition;
         if (filterable) { // find (Tuning has its own search) a field by name: the rows that don't match are hidden
             if (!dataFolded) ImGui::SameLine();
             ImGui::SetNextItemWidth(-FLT_MIN);
@@ -177,6 +183,7 @@ void Editor::drawDataHub(f64 dt, bool editing) {
         case DataPage::Sounds:
             if (m_audio && m_soundPanel) m_soundPanel->drawPreview(*m_audio);
             break;
+        case DataPage::Composition: drawCompositionPage(editing); break;
         }
         setFieldFilter(nullptr);
     }
