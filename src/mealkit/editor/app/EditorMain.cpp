@@ -450,8 +450,8 @@ int main(int argc, char** argv) {
             config.projectDir = project.directory;
             config.replayPath = editor.takeReplayPath();
             if (!config.replayPath.empty()) config.players = 1;
-            std::string playError;
-            if (play.start(config, editor, host, models, audio, feedback, now, playError)) {
+            std::string playError = editor.compositionRefusal(); // fixed on the [Data] Composition page ([Problems] lists all)
+            if (playError.empty() && play.start(config, editor, host, models, audio, feedback, now, playError)) {
                 if (config.players > 1 && renderer.vsync()) {
                     renderer.setVsync(false);
                     restoreVsync = true;
