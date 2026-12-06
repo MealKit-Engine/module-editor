@@ -79,10 +79,38 @@ void Editor::drawCompositionPage(bool editing) {
         return;
     }
     if (!m_systems) ImGui::TextDisabled("%s", tr("Load the game code to check the composition."));
+    // A mistake with one obvious fix gets a button that writes it (the order is the only thing the editor edits here)
+    std::vector<std::string> fixed = state.data.order;
+    bool fix = false;
+    int errorId = 0;
     for (const std::string& error : state.errors) {
         ImGui::PushStyleColor(ImGuiCol_Text, color::kDanger);
         ImGui::TextWrapped("%s", error.c_str());
         ImGui::PopStyleColor();
+        const size_t open = error.find('\''), close = open == std::string::npos ? open : error.find('\'', open + 1);
+        if (close == std::string::npos) continue;
+        const std::string name = error.substr(open + 1, close - open - 1);
+        const bool missing = error.find("is used but missing from the order") != std::string::npos;
+        const bool unused = error.find("is in the order but no kind uses it") != std::string::npos;
+        if (!missing && !unused) continue;
+        ImGui::PushID(errorId++);
+        ImGui::BeginDisabled(!editing);
+        if (ImGui::SmallButton(missing ? tr("Add to the order") : tr("Remove from the order"))) {
+            fix = true;
+            if (missing) { // before `flow`, whose rows see this tick's events
+                const auto flow = std::find(fixed.begin(), fixed.end(), "flow");
+                fixed.insert(flow, name);
+            } else {
+                std::erase(fixed, name);
+            }
+        }
+        ImGui::EndDisabled();
+        ImGui::PopID();
+    }
+    if (fix) {
+        if (writeTextFile(state.path, systems::withOrder(state.source, fixed))) state.dirty = true;
+        else MEALKIT_ERROR("Cannot write %s", state.path.c_str());
+        return;
     }
 
     ImGui::SeparatorText(tr("Kinds"));
