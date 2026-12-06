@@ -1,6 +1,7 @@
 #include "mealkit/editor/app/Editor.h"
 #include "mealkit/editor/builds/SharedBuild.h"
 #include "mealkit/editor/app/EditorColors.h"
+#include "mealkit/editor/app/EditorShared.h"
 #include "mealkit/core/Log.h"
 #include "mealkit/core/Memory.h"
 #include "mealkit/core/Profile.h"
@@ -39,7 +40,7 @@
 namespace mealkit::editor {
 namespace {
 
-constexpr const char* kDataWindow = "Data###Data";
+constexpr const char* kDataWindow = "Inspector###Data"; // the id stays: saved layouts dock it where [Data] was
 
 } // namespace
 
@@ -49,16 +50,77 @@ const data::TableIndexList& Editor::rowIndex() const {
 }
 
 void Editor::openDataPage(DataPage page, int index) {
-    m_dataOpen = true;
     m_dataPage = page;
     m_dataIndex = index;
-    m_dataFrontFrames = 3;
     if (page == DataPage::Table && m_tables) m_tables->setCurrent(index);
+    for (DataDoc& d : m_dataDocs)
+        if (d.page == page && d.index == index) {
+            d.front = 3;
+            return;
+        }
+    m_dataDocs.push_back({page, index, 3, false});
 }
 
 void Editor::toggleDataPage(DataPage page, int index) {
-    if (m_dataOpen && m_dataPage == page && (page == DataPage::Table || m_dataIndex == index)) m_dataOpen = false;
-    else openDataPage(page, page == DataPage::Table && m_tables ? m_tables->current() : index);
+    if (page == DataPage::Table && m_tables) index = m_tables->current();
+    for (size_t i = 0; i < m_dataDocs.size(); ++i)
+        if (m_dataDocs[i].page == page && m_dataDocs[i].index == index && m_dataPage == page && m_dataIndex == index) {
+            m_dataDocs.erase(m_dataDocs.begin() + static_cast<std::ptrdiff_t>(i));
+            return;
+        }
+    openDataPage(page, index);
+}
+
+std::string Editor::dataDocTitle(DataPage page, int index) const {
+    switch (page) {
+    case DataPage::Tuning: return std::string(tr("Tuning")) + ": " + (index == 0 ? tr("Game") : tr("Display"));
+    case DataPage::Table:
+        if (m_tables && index < m_tables->docCount()) {
+            const std::string path = m_tables->docName(index);
+            const size_t slash = path.rfind('/');
+            return slash == std::string::npos ? path : path.substr(slash + 1);
+        }
+        return tr("Tables");
+    case DataPage::Feedback: return tr("Feedback");
+    case DataPage::Effects: return tr("Effects");
+    case DataPage::Sounds: return tr("Sounds");
+    case DataPage::Composition: return tr("Composition");
+    }
+    return {};
+}
+
+bool Editor::dataDocDirty(DataPage page, int index) const {
+    if (page == DataPage::Tuning) return m_tuningPanel.docDirty(index);
+    if (page == DataPage::Table) return m_tables && index < m_tables->docCount() && m_tables->docDirty(index);
+    return false;
+}
+
+// The data documents ([Assets] > Data) for the tree: one row each, a click opens it as a tab beside the viewport
+void Editor::drawDataDocList() {
+    auto entry = [this](const std::string& label, DataPage page, int index) {
+        const bool open = std::any_of(m_dataDocs.begin(), m_dataDocs.end(), [&](const DataDoc& d) { return d.page == page && d.index == index; });
+        const std::string text = label + (dataDocDirty(page, index) ? " *" : "") + "##doc" + std::to_string(static_cast<int>(page)) + "_" + std::to_string(index);
+        ImGui::TreeNodeEx(text.c_str(), ImGuiTreeNodeFlags_Leaf | ImGuiTreeNodeFlags_NoTreePushOnOpen | ImGuiTreeNodeFlags_SpanAvailWidth |
+                                            (open && m_dataPage == page && m_dataIndex == index ? ImGuiTreeNodeFlags_Selected : 0));
+        if (ImGui::IsItemClicked(ImGuiMouseButton_Left)) openDataPage(page, index);
+    };
+    const ImGuiTreeNodeFlags group = ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_SpanAvailWidth;
+    if (ImGui::TreeNodeEx("##tuning", group, "%s", tr("Tuning"))) {
+        entry(tr("Game"), DataPage::Tuning, 0);
+        entry(tr("Display"), DataPage::Tuning, 1);
+        ImGui::TreePop();
+    }
+    if (m_tables && ImGui::TreeNodeEx("##tables", group, "%s", tr("Tables"))) {
+        for (int i = 0; i < m_tables->docCount(); ++i) entry(dataDocTitle(DataPage::Table, i), DataPage::Table, i);
+        if (m_tables->docCount() == 0) ImGui::TextDisabled("%s", tr("Tables appear when the game code is loaded (MEALKIT_TABLE)."));
+        ImGui::TreePop();
+    }
+    if (projectHas("feedback")) {
+        entry(tr("Feedback"), DataPage::Feedback, 0);
+        entry(tr("Effects"), DataPage::Effects, 0);
+    }
+    if (m_audio && projectHas("audio")) entry(tr("Sounds"), DataPage::Sounds, 0);
+    if (m_composition.present) entry(tr("Composition"), DataPage::Composition, 0);
 }
 
 bool Editor::dataCanStep(bool back) const {
@@ -92,102 +154,122 @@ void Editor::dataStep(bool back) {
 void Editor::drawDataHub(f64 dt, bool editing) {
     if (m_feedbackPanel) m_feedbackPanel->update(dt); // autosave continues after the window closes
     m_dataFocused = false;
+    drawDataDocs(editing);
+    drawInspector(editing);
+}
+
+// Data documents are tabs beside the viewport (Rider's editor tabs): a table needs the width the right column never had
+void Editor::drawDataDocs(bool editing) {
+    if (m_dataFrontFrames > 0) { // automated runs and double-clicks hold the active document in front a little longer
+        for (DataDoc& d : m_dataDocs)
+            if (d.page == m_dataPage && d.index == m_dataIndex) d.front = std::max(d.front, m_dataFrontFrames);
+        m_dataFrontFrames = 0;
+    }
+    if (m_tables) m_tables->setRowPaneShown(!m_dataOpen); // the inspector shows the chosen row
+    ImGuiWindow* host = ImGui::FindWindowByName(kSceneWindow);
+    if (!host || !host->DockId) host = ImGui::FindWindowByName("Modules###Modules");
+    for (size_t i = 0; i < m_dataDocs.size();) {
+        DataDoc& d = m_dataDocs[i];
+        if (d.page == DataPage::Table && (!m_tables || d.index >= m_tables->docCount())) {
+            m_dataDocs.erase(m_dataDocs.begin() + static_cast<std::ptrdiff_t>(i));
+            continue;
+        }
+        if (!d.placed && host && host->DockId) ImGui::SetNextWindowDockID(host->DockId, ImGuiCond_Always);
+        d.placed = true;
+        if (d.front > 0) {
+            --d.front;
+            ImGui::SetNextWindowFocus();
+        }
+        const std::string title = dataDocTitle(d.page, d.index) + (dataDocDirty(d.page, d.index) ? " *" : "") + "###DataDoc" +
+                                  std::to_string(static_cast<int>(d.page)) + "_" + std::to_string(d.index);
+        bool open = true;
+        ImGui::SetNextWindowSize(ImVec2(ImGui::GetFontSize() * 50.0f, ImGui::GetFontSize() * 30.0f), ImGuiCond_FirstUseEver);
+        const bool visible = ImGui::Begin(title.c_str(), &open);
+        const DataPage page = d.page;
+        const int index = d.index;
+        if (visible) {
+            if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows)) {
+                m_dataFocused = true;
+                m_dataPage = page;
+                m_dataIndex = index;
+                if (page == DataPage::Table) {
+                    m_inspect = Inspect::TableRow;
+                    m_inspectTable = index;
+                }
+            }
+            const bool active = m_dataPage == page && m_dataIndex == index;
+            ImGui::BeginDisabled(!active || !dataCanStep(true));
+            if (iconButton(icon::kUndo, tr("Undo"))) dataStep(true);
+            ImGui::EndDisabled();
+            ImGui::SameLine();
+            ImGui::BeginDisabled(!active || !dataCanStep(false));
+            if (iconButton(icon::kRedo, tr("Redo"))) dataStep(false);
+            ImGui::EndDisabled();
+            const bool filterable = page != DataPage::Sounds && page != DataPage::Tuning && page != DataPage::Composition;
+            if (filterable) { // find (Tuning has its own search) a field by name: the rows that don't match are hidden
+                ImGui::SameLine();
+                ImGui::SetNextItemWidth(-FLT_MIN);
+                ImGui::InputTextWithHint("##dataFilter", tr("Find a field"), m_dataFilter, sizeof(m_dataFilter));
+            }
+            setFieldFilter(filterable ? m_dataFilter : nullptr);
+            if (ImGui::BeginChild("##dataPage")) {
+                switch (page) {
+                case DataPage::Tuning: m_tuningPanel.drawContent(index, m_mode == Mode::Play, m_playPlayers > 1, rowIndex()); break;
+                case DataPage::Table:
+                    if (m_tables) m_tables->drawContent(index, m_window->nativeHandle(), editing);
+                    break;
+                case DataPage::Feedback:
+                    if (m_feedbackPanel) m_feedbackPanel->drawContent(m_feedback, previewPoint());
+                    break;
+                case DataPage::Effects:
+                    if (m_feedbackPanel) m_feedbackPanel->drawEffects(m_feedback, previewPoint());
+                    break;
+                case DataPage::Sounds:
+                    if (m_audio && m_soundPanel) m_soundPanel->drawPreview(*m_audio);
+                    break;
+                case DataPage::Composition: drawCompositionPage(editing); break;
+                }
+            }
+            ImGui::EndChild();
+            setFieldFilter(nullptr);
+        }
+        ImGui::End();
+        if (!open) {
+            m_dataDocs.erase(m_dataDocs.begin() + static_cast<std::ptrdiff_t>(i));
+            continue;
+        }
+        ++i;
+    }
+}
+
+static void hintText(const char* text) {
+    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+    ImGui::TextWrapped("%s", text);
+    ImGui::PopStyleColor();
+}
+
+// Right column: the properties of what was picked last, a file in [Assets] or a row of the table in front
+void Editor::drawInspector(bool editing) {
     if (!m_dataOpen) return;
-    ImGui::SetNextWindowSize(ImVec2(ImGui::GetFontSize() * 62.0f, ImGui::GetFontSize() * 36.0f), ImGuiCond_FirstUseEver);
-    if (m_dataFrontFrames > 0) {
-        --m_dataFrontFrames;
+    if (m_inspectorFront > 0) {
+        --m_inspectorFront;
         ImGui::SetNextWindowFocus();
     }
     if (!ImGui::Begin(iconTitle(icon::kData, kDataWindow).c_str(), &m_dataOpen)) {
         ImGui::End();
         return;
     }
-    m_dataFocused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
-
-    // ---- Left: every data document, with unsaved marks
-    std::string dataCurrent;
-    switch (m_dataPage) {
-    case DataPage::Tuning: dataCurrent = std::string(tr("Tuning")) + " \xE2\x80\xBA " + (m_dataIndex == 0 ? tr("Game") : tr("Display")); break;
-    case DataPage::Table: dataCurrent = m_tables && m_dataIndex < m_tables->docCount() ? m_tables->docName(m_dataIndex) : std::string(tr("Tables")); break;
-    case DataPage::Feedback: dataCurrent = tr("Feedback"); break;
-    case DataPage::Effects: dataCurrent = tr("Effects"); break;
-    case DataPage::Sounds: dataCurrent = tr("Sounds"); break;
-    case DataPage::Composition: dataCurrent = tr("Composition"); break;
+    const std::string& file = m_assetPinned.empty() ? m_assetSelected : m_assetPinned;
+    bool shown = false;
+    if (m_inspect == Inspect::TableRow && m_tables && m_inspectTable >= 0 && m_inspectTable < m_tables->docCount()) {
+        ImGui::TextDisabled("%s", dataDocTitle(DataPage::Table, m_inspectTable).c_str());
+        if (!m_tables->drawSelectedRow(m_inspectTable, editing)) hintText(tr("Select a row in the table to see its fields here."));
+        shown = true;
+    } else if (m_inspect == Inspect::Asset && !file.empty()) {
+        drawAssetPreview(asset::ModelCache::assetsRoot());
+        shown = true;
     }
-    const f32 dataListWidth = ImGui::GetFontSize() * 15.0f;
-    // Folded, undo and redo sit on the same row as the list menu instead of a row of their own
-    const bool dataFolded = listPaneFolded("##dataList", dataListWidth);
-    const f32 stepWidth = (ImGui::GetFrameHeight() + ImGui::GetStyle().ItemSpacing.x) * 2.0f;
-    if (beginListPane("##dataList", dataListWidth, dataCurrent.c_str(), dataFolded ? stepWidth : 0.0f)) {
-        auto entry = [this](const std::string& label, DataPage page, int index, bool dirty) {
-            const std::string text = label + (dirty ? " *" : "") + "##" + std::to_string(static_cast<int>(page)) + "_" + std::to_string(index);
-            if (selectableRow(text.c_str(), m_dataPage == page && m_dataIndex == index)) openDataPage(page, index);
-        };
-        ImGui::SeparatorText(tr("Tuning"));
-        entry(tr("Game"), DataPage::Tuning, 0, m_tuningPanel.docDirty(0));
-        entry(tr("Display"), DataPage::Tuning, 1, m_tuningPanel.docDirty(1));
-        if (m_tables) {
-            ImGui::SeparatorText(tr("Tables"));
-            for (int i = 0; i < m_tables->docCount(); ++i) entry(m_tables->docName(i), DataPage::Table, i, m_tables->docDirty(i));
-            if (m_tables->docCount() == 0) ImGui::TextDisabled("%s", tr("Tables appear when the game code is loaded (MEALKIT_TABLE)."));
-        }
-        if (projectHas("feedback") || (m_audio && projectHas("audio"))) ImGui::SeparatorText(tr("Reactions"));
-        if (projectHas("feedback")) {
-            entry(tr("Feedback"), DataPage::Feedback, 0, false);
-            entry(tr("Effects"), DataPage::Effects, 0, false);
-        }
-        if (m_audio && projectHas("audio")) entry(tr("Sounds"), DataPage::Sounds, 0, false);
-        if (m_composition.present) {
-            ImGui::SeparatorText(tr("Rules"));
-            entry(tr("Composition"), DataPage::Composition, 0, false);
-        }
-    }
-    endListPane();
-    const auto stepButtons = [this] {
-        ImGui::BeginDisabled(!dataCanStep(true));
-        if (iconButton(icon::kUndo, tr("Undo"))) dataStep(true);
-        ImGui::EndDisabled();
-        ImGui::SameLine();
-        ImGui::BeginDisabled(!dataCanStep(false));
-        if (iconButton(icon::kRedo, tr("Redo"))) dataStep(false);
-        ImGui::EndDisabled();
-    };
-    if (dataFolded) {
-        ImGui::SameLine();
-        stepButtons();
-    }
-
-    // ---- Right: the chosen document
-    if (ImGui::BeginChild("##dataPage")) {
-        if (!dataFolded) stepButtons();
-        const bool filterable = m_dataPage != DataPage::Sounds && m_dataPage != DataPage::Tuning && m_dataPage != DataPage::Composition;
-        if (filterable) { // find (Tuning has its own search) a field by name: the rows that don't match are hidden
-            if (!dataFolded) ImGui::SameLine();
-            ImGui::SetNextItemWidth(-FLT_MIN);
-            ImGui::InputTextWithHint("##dataFilter", tr("Find a field"), m_dataFilter, sizeof(m_dataFilter));
-        }
-        setFieldFilter(filterable ? m_dataFilter : nullptr);
-        switch (m_dataPage) {
-        case DataPage::Tuning:
-            m_tuningPanel.drawContent(m_dataIndex, m_mode == Mode::Play, m_playPlayers > 1, rowIndex());
-            break;
-        case DataPage::Table:
-            if (m_tables) m_tables->drawContent(m_dataIndex, m_window->nativeHandle(), editing);
-            break;
-        case DataPage::Feedback:
-            if (m_feedbackPanel) m_feedbackPanel->drawContent(m_feedback, previewPoint());
-            break;
-        case DataPage::Effects:
-            if (m_feedbackPanel) m_feedbackPanel->drawEffects(m_feedback, previewPoint());
-            break;
-        case DataPage::Sounds:
-            if (m_audio && m_soundPanel) m_soundPanel->drawPreview(*m_audio);
-            break;
-        case DataPage::Composition: drawCompositionPage(editing); break;
-        }
-        setFieldFilter(nullptr);
-    }
-    ImGui::EndChild();
+    if (!shown) hintText(tr("Select a file in Assets or a row in a table to see its properties here."));
     ImGui::End();
 }
 

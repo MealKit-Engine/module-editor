@@ -153,6 +153,7 @@ public:
         m_uiFrontFrames = 30;
     }
     bool openInDesigner(const std::string& uiFile); // MkUI Designer with the project (and the screen "ui/x.ui"); false if not installed
+    bool openSceneInMkRender(); // the open scene
     bool openInSceneTool(const std::string& sceneFile); // MkRender (the tool whose manifest opens .scene) with the project and a scene (relative to assets)
     bool hasSceneTool() const;
     void setGameUi(ui::System* gameUi) { m_gameUi = gameUi; } // PlaySession while playing, nullptr when it stops
@@ -286,7 +287,6 @@ private:
     void assetOpenWithMenu(const std::string& relative, const std::string& fullPath);
     std::map<std::string, ImTextureData*> m_assetImageThumbs; // image files' pictures in the tree (null = could not be read)
     int m_assetThumbLoads = 0;      // pictures decoded this frame
-    f32 m_assetDetailHeight = 0.0f; // the details under the tree (0 = 40 percent of the panel at first)
     std::string m_assetOpenTo;      // revealAsset: the tree opens down to this file and scrolls to it
     void drawAssetPreview(const std::string& root); // pane right of the file list: what the selected asset costs
     void renameAsset(const std::string& from, const std::string& to);
@@ -548,7 +548,25 @@ private:
     enum class DataPage { Tuning, Table, Feedback, Effects, Sounds, Composition };
     void openDataPage(DataPage page, int index);
     void toggleDataPage(DataPage page, int index);
-    void drawDataHub(f64 dt, bool editing);
+    void drawDataHub(f64 dt, bool editing); // document tabs + the inspector
+    void drawDataDocs(bool editing);
+    void drawInspector(bool editing);
+    void drawDataDocList(); // [Assets] > Data: the documents, a click opens one
+    std::string dataDocTitle(DataPage page, int index) const;
+    bool dataDocDirty(DataPage page, int index) const;
+    // Open data documents: tabs docked beside the viewport. m_dataPage/m_dataIndex is the one used last (Ctrl+Z goes to it)
+    struct DataDoc {
+        DataPage page = DataPage::Tuning;
+        int index = 0;
+        int front = 0;       // frames left to bring it forward
+        bool placed = false; // docked beside the viewport once, after that it stays where the user puts it
+    };
+    std::vector<DataDoc> m_dataDocs;
+    // What the inspector (the right column, window id "Data") shows: the file picked in [Assets] or the selected row of a table tab
+    enum class Inspect { None, Asset, TableRow };
+    Inspect m_inspect = Inspect::None;
+    int m_inspectorFront = 0;
+    int m_inspectTable = -1;
     bool dataCanStep(bool back) const;
     void dataStep(bool back);
     bool m_dataOpen = true; // new projects start with every panel open (docked by setupDefaultLayout)
@@ -616,6 +634,10 @@ private:
     void updateStateGraphs();
     void drawStateGraphs();
     void watchStatePath(const std::string& path); // adds a graph (once per path)
+    // Watch list on the [Simulation State] window: fields pinned by right-clicking a row ("Pin to Watch"), shown first with their value.
+    // Kept per project in panels.txt, so the same fields are there on the next play
+    std::vector<std::string> m_watches;
+    void drawWatches();
     std::vector<std::string> m_testInput;
     size_t m_testStep = 0;
     int m_testWait = 0;

@@ -155,8 +155,16 @@ void Editor::drawSceneWindow(unsigned int dockId) {
                 }
                 if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Play view size: the game gets this shape, centred in the tab"));
                 ImGui::SetCursorScreenPos(back);
-                draw->AddText(ImVec2(pos.x + 10.0f, pos.y + (m_toolbarHeight - ImGui::GetFontSize()) * 0.5f), ImGui::GetColorU32(ImGuiCol_TextDisabled),
-                              m_playStatus.empty() ? tr("Playing") : m_playStatus.c_str());
+                // Cut at the aspect list: a long status (ticks, network) ran under it in a narrow tab. The whole line is in the tooltip
+                const f32 textEnd = pos.x + size.x - toggleWidth - comboWidth - 24.0f;
+                const char* status = m_playStatus.empty() ? tr("Playing") : m_playStatus.c_str();
+                const ImVec2 textAt(pos.x + 10.0f, pos.y + (m_toolbarHeight - ImGui::GetFontSize()) * 0.5f);
+                draw->PushClipRect(ImVec2(pos.x, pos.y), ImVec2(std::max(textEnd, pos.x), pos.y + m_toolbarHeight), true);
+                draw->AddText(textAt, ImGui::GetColorU32(ImGuiCol_TextDisabled), status);
+                draw->PopClipRect();
+                if (ImGui::IsMouseHoveringRect(ImVec2(pos.x, pos.y), ImVec2(std::max(textEnd, pos.x), pos.y + m_toolbarHeight)) &&
+                    textAt.x + ImGui::CalcTextSize(status).x > textEnd)
+                    ImGui::SetTooltip("%s", status);
             }
             pos.y += m_toolbarHeight;
             size.y -= m_toolbarHeight;
@@ -254,32 +262,13 @@ void Editor::drawViewportToolbar() {
 
         beginGroup(2);
         if (iconButton(m_ortho ? icon::kOrtho : icon::kPerspective, tr("Switch between perspective and orthographic (wheel zooms in orthographic)"))) m_ortho = !m_ortho;
-        ImGui::SameLine(0, 2);
-        const char* views[] = {tr("Lit"), tr("Wireframe"), tr("Normals"), tr("LOD Level"), tr("Overdraw"),
-                               tr("Over Budget"), tr("Material Features"), tr("Base Color"), tr("Roughness"), tr("Metallic"),
-                               tr("Emissive"), tr("Sun Only"), tr("Ambient Only"), tr("Reflections Only"), tr("Shadow Cascades"),
-                               tr("Mip Level"), tr("Texel Density")};
-        static_assert(sizeof(views) / sizeof(views[0]) == static_cast<size_t>(render::DebugView::Count), "one name per DebugView");
-        ImGui::SetNextItemWidth(ImGui::GetFontSize() * 7.0f);
-        if (beginCombo("##viewMode", views[static_cast<int>(m_debugView)])) {
-            for (u32 i = 0; i < static_cast<u32>(render::DebugView::Count); ++i) {
-                const auto view = static_cast<render::DebugView>(i);
-                ImGui::BeginDisabled(!m_renderer->supportsDebugView(view));
-                if (ImGui::Selectable(views[i], m_debugView == view)) m_debugView = view;
-                ImGui::EndDisabled();
-            }
-            ImGui::Separator();
-            if (m_lookdev) {
-                if (ImGui::Selectable(tr("Pixel Inspector"), m_lookdev->pixelInspect(), ImGuiSelectableFlags_NoAutoClosePopups)) m_lookdev->setPixelInspect(!m_lookdev->pixelInspect());
-                ImGui::SetItemTooltip("%s", tr("Click the view to read a pixel: HDR value, luminance and final color"));
-            }
-            ImGui::EndCombo();
+        // Look dev (view modes, pixel inspector, fly speed) is MkRender's: this view is for play and "play from here"
+        if (hasSceneTool()) {
+            ImGui::SameLine(0, 2);
+            ImGui::BeginDisabled(m_scenePath.empty());
+            if (iconButton(icon::kLaunch, tr("Open in MkRender"))) openSceneInMkRender();
+            ImGui::EndDisabled();
         }
-        tip(tr("View Mode"));
-        ImGui::SameLine();
-        ImGui::SetNextItemWidth(ImGui::GetFontSize() * 4.5f);
-        ImGui::DragFloat("##camSpeed", &m_cameraSpeed, 0.01f, 1.0f, 400.0f, "%.0f m/s", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
-        tip(tr("Camera speed"));
         endGroup(2);
 
         beginGroup(4);

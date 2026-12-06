@@ -65,6 +65,7 @@ std::vector<u32> liveSlots(const ValueInfo& v, const void* data) {
 
 // Watch callback of the drawFieldsReadOnly call being drawn (empty = no row menu)
 const std::function<void(const std::string&)>* g_watch = nullptr;
+const std::function<void(const std::string&)>* g_pin = nullptr; // "Pin to Watch" (empty = not offered)
 
 void drawReadOnlyValue(const char* label, const char* name, const ValueInfo& v, const void* data, const std::string& path);
 
@@ -147,8 +148,10 @@ void drawReadOnlyValue(const char* label, const char* name, const ValueInfo& v, 
         ImGui::TreeNodeEx(label, ImGuiTreeNodeFlags_Leaf | ImGuiTreeNodeFlags_NoTreePushOnOpen |
                                      ImGuiTreeNodeFlags_SpanFullWidth);
         nameTooltip(name);
-        if (g_watch && *g_watch && graphable(v) && ImGui::BeginPopupContextItem("##watchMenu")) {
-            if (ImGui::MenuItem(tr("Watch as Graph"))) (*g_watch)(path);
+        const bool canGraph = g_watch && *g_watch && graphable(v), canPin = g_pin && *g_pin;
+        if ((canGraph || canPin) && ImGui::BeginPopupContextItem("##watchMenu")) {
+            if (canPin && ImGui::MenuItem(tr("Pin to Watch"))) (*g_pin)(path);
+            if (canGraph && ImGui::MenuItem(tr("Watch as Graph"))) (*g_watch)(path);
             ImGui::TextDisabled("%s", path.c_str());
             ImGui::EndPopup();
         }
@@ -1225,14 +1228,17 @@ void sameLineAt(f32 x) {
 // Window titles are text only: a glyph on every tab made the strip busy (the glyph stays in the signature for callers)
 std::string iconTitle(const char*, const char* label) { return trl(label); }
 
-void drawFieldsReadOnly(const TypeInfo& type, const void* data, const std::function<void(const std::string&)>& watch) {
+void drawFieldsReadOnly(const TypeInfo& type, const void* data, const std::function<void(const std::string&)>& watch,
+                        const std::function<void(const std::string&)>& pin) {
     const ImGuiTableFlags flags = ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_Resizable | ImGuiTableFlags_RowBg;
     if (!ImGui::BeginTable("##fields", 2, flags)) return;
     ImGui::TableSetupColumn(tr("Name"), ImGuiTableColumnFlags_WidthStretch, 0.45f);
     ImGui::TableSetupColumn(tr("Value"), ImGuiTableColumnFlags_WidthStretch, 0.55f);
     g_watch = &watch;
+    g_pin = &pin;
     drawReadOnlyStruct(type, data, std::string());
     g_watch = nullptr;
+    g_pin = nullptr;
     ImGui::EndTable();
 }
 

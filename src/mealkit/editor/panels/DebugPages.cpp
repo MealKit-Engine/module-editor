@@ -134,6 +134,49 @@ void Editor::drawStateGraphs() {
     if (remove >= 0) m_graphs.erase(m_graphs.begin() + remove);
 }
 
+void Editor::drawWatches() {
+    if (!sectionHeader(tr("Watch"), ImGuiTreeNodeFlags_DefaultOpen)) return;
+    if (m_watches.empty()) {
+        ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+        ImGui::TextWrapped("%s", tr("Right-click a field below: Pin to Watch"));
+        ImGui::PopStyleColor();
+        return;
+    }
+    int remove = -1;
+    if (ImGui::BeginTable("##watches", 3, ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_RowBg | ImGuiTableFlags_Resizable)) {
+        ImGui::TableSetupColumn(tr("Name"), ImGuiTableColumnFlags_WidthStretch, 0.45f);
+        ImGui::TableSetupColumn(tr("Value"), ImGuiTableColumnFlags_WidthStretch, 0.55f);
+        ImGui::TableSetupColumn("##remove", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFrameHeight());
+        for (size_t i = 0; i < m_watches.size(); ++i) {
+            ImGui::PushID(static_cast<int>(i));
+            ImGui::TableNextRow();
+            ImGui::TableNextColumn();
+            ImGui::TextUnformatted(m_watches[i].c_str());
+            if (ImGui::BeginPopupContextItem("##watchRow")) {
+                if (ImGui::MenuItem(tr("Watch as Graph"))) watchStatePath(m_watches[i]);
+                if (ImGui::MenuItem(tr("Remove"))) remove = static_cast<int>(i);
+                ImGui::EndPopup();
+            }
+            ImGui::TableNextColumn();
+            const reflect::ValueInfo* value = nullptr;
+            void* data = nullptr;
+            const bool found = reflect::resolvePath(*m_stateView.type, const_cast<void*>(m_stateView.data), m_watches[i], value, data);
+            const std::string text = found ? reflect::formatScalar(*value, data) : std::string();
+            if (!found) ImGui::TextDisabled("%s", tr("(not found)"));
+            else if (text.empty()) ImGui::TextDisabled("%s", tr("(not a single value)"));
+            else ImGui::TextUnformatted(text.c_str());
+            ImGui::TableNextColumn();
+            if (iconButton(icon::kRemove, tr("Remove"))) remove = static_cast<int>(i);
+            ImGui::PopID();
+        }
+        ImGui::EndTable();
+    }
+    if (remove >= 0) {
+        m_watches.erase(m_watches.begin() + remove);
+        savePanelState();
+    }
+}
+
 std::pair<bool*, int*> Editor::debugWindow(DebugPage page) {
     switch (page) {
     case DebugPage::Log: return {&m_consoleOpen, &m_consoleFront};
@@ -193,7 +236,8 @@ void Editor::drawDebugPageBody(DebugPage page) {
 // One debug window. A layout file from before it existed puts it beside the console, or beside [Assets]
 void Editor::drawDebugWindow(DebugPage page, const std::string& title, bool* open, int* front) {
     if (!*open) return;
-    ImGuiWindow* dock = page == DebugPage::Log ? nullptr : ImGui::FindWindowByName("Console###Console");
+    // The simulation state goes behind the inspector (it takes that place during play), the rest beside the console
+    ImGuiWindow* dock = page == DebugPage::Log ? nullptr : ImGui::FindWindowByName(page == DebugPage::State ? "Inspector###Data" : "Console###Console");
     if (!dock || !dock->DockId) dock = ImGui::FindWindowByName("Assets###Assets");
     if (dock && dock->DockId) ImGui::SetNextWindowDockID(dock->DockId, ImGuiCond_FirstUseEver);
     if (*front > 0) {

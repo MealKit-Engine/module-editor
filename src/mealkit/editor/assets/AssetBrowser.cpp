@@ -194,6 +194,7 @@ void Editor::revealAsset(const std::string& relative) {
     const size_t slash = relative.rfind('/');
     m_assetFolder = slash == std::string::npos ? std::string() : relative.substr(0, slash);
     m_assetSelected = relative;
+    m_inspect = Inspect::Asset;
     m_assetOpenTo = relative;
     m_assetView = AssetView::Folder;
     m_assetSearch[0] = 0;
@@ -346,7 +347,7 @@ void Editor::assetOpenWithMenu(const std::string& relative, const std::string& f
     ImGui::EndMenu();
 }
 
-// One file row: tall with a picture for models and images, one text line for the rest. Click selects (details below the tree),
+// One file row: one text line for every kind (the picture of a model or image is in the inspector). Click selects (details in the inspector),
 // double-click opens, drag goes to pick= fields, right-click has the file's actions
 void Editor::drawAssetFileRow(const std::string& root, const std::string& relative, bool showPath) {
     const size_t slashAt = relative.rfind('/');
@@ -354,16 +355,14 @@ void Editor::drawAssetFileRow(const std::string& root, const std::string& relati
     const std::string itemFolder = slashAt == std::string::npos ? root : root + MEALKIT_SEP + toNative(relative.substr(0, slashAt));
     const std::string full = itemFolder + MEALKIT_SEP + name;
     const bool favorite = std::find(m_assetFavorites.begin(), m_assetFavorites.end(), relative) != m_assetFavorites.end();
-    const int kind = assetKindOf(name);
-    const bool pictured = isModel(name) || kind == 5;
     const f32 line = ImGui::GetTextLineHeight();
-    const f32 thumb = pictured ? std::floor(line * 3.2f) : 0.0f;
     ImGui::PushID(relative.c_str());
     const ImVec2 rowPos = ImGui::GetCursorScreenPos();
     const f32 indent = ImGui::GetTreeNodeToLabelSpacing() * 0.35f;
     if (selectableRow("##row", m_assetSelected == relative, ImGuiSelectableFlags_AllowDoubleClick | ImGuiSelectableFlags_SpanAllColumns,
-                      ImVec2(0.0f, pictured ? thumb : 0.0f))) {
+                      ImVec2(0.0f, 0.0f))) {
         m_assetSelected = relative;
+        m_inspect = Inspect::Asset;
         if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
             rememberRecentAsset(relative);
             openAsset(relative, full);
@@ -379,29 +378,15 @@ void Editor::drawAssetFileRow(const std::string& root, const std::string& relati
     ImDrawList* draw = ImGui::GetWindowDrawList();
     f32 x = rowPos.x + indent;
     const std::string label = showPath ? relative : name;
-    if (pictured) {
-        unsigned long long picture = isModel(name) ? m_thumbnails.texture(relative, m_renderer) : assetImageThumb(relative, full);
-        const ImVec2 min(x, rowPos.y), max(x + thumb, rowPos.y + thumb);
-        draw->AddRectFilled(min, max, ImGui::GetColorU32(ImGuiCol_FrameBg));
-        if (picture) draw->AddImage(ImTextureRef(static_cast<ImTextureID>(picture)), min, max);
-        else {
-            const char* glyph = assetIcon(name);
-            const ImVec2 g = ImGui::CalcTextSize(glyph);
-            draw->AddText(ImVec2(min.x + (thumb - g.x) * 0.5f, min.y + (thumb - g.y) * 0.5f), ImGui::GetColorU32(ImGuiCol_TextDisabled), glyph);
-        }
-        x += thumb + ImGui::GetStyle().ItemInnerSpacing.x * 2.0f;
-        draw->AddText(ImVec2(x, rowPos.y + (thumb - line) * 0.5f - line * 0.45f), ImGui::GetColorU32(ImGuiCol_Text), label.c_str());
-        draw->AddText(ImVec2(x, rowPos.y + (thumb - line) * 0.5f + line * 0.6f), ImGui::GetColorU32(ImGuiCol_TextDisabled), assetKindName(kind));
-    } else {
-        draw->AddText(ImVec2(x, rowPos.y), ImGui::GetColorU32(ImGuiCol_TextDisabled), assetIcon(name));
-        draw->AddText(ImVec2(x + line * 1.6f, rowPos.y), ImGui::GetColorU32(ImGuiCol_Text), label.c_str());
-    }
+    draw->AddText(ImVec2(x, rowPos.y), ImGui::GetColorU32(ImGuiCol_TextDisabled), assetIcon(name));
+    draw->AddText(ImVec2(x + line * 1.6f, rowPos.y), ImGui::GetColorU32(ImGuiCol_Text), label.c_str());
     if (favorite) {
-        const ImVec2 at(rowPos.x + ImGui::GetContentRegionAvail().x - line, rowPos.y + (pictured ? (thumb - line) * 0.5f : 0.0f));
+        const ImVec2 at(rowPos.x + ImGui::GetContentRegionAvail().x - line, rowPos.y);
         draw->AddText(at, ImGui::GetColorU32(color::kWarning), icon::kStarFilled);
     }
     if (ImGui::BeginPopupContextItem("##assetMenu")) {
         m_assetSelected = relative;
+        m_inspect = Inspect::Asset;
         assetOpenWithMenu(relative, full);
         if (ImGui::MenuItem(tr("Show in Explorer"))) openInExplorer(itemFolder);
         ImGui::Separator();
@@ -476,7 +461,7 @@ void Editor::drawAssetBrowser() {
     }
     if (!m_assetListsLoaded) loadAssetLists();
 
-    // One search row (all folders), then the tree; the selected file's details under it
+    // One search row (all folders), then the tree
     ImGui::SetNextItemWidth(-1.0f);
     ImGui::InputTextWithHint("##assetSearch", tr("Search assets"), m_assetSearch, sizeof(m_assetSearch));
     const bool searching = m_assetSearch[0] != 0;
@@ -492,15 +477,8 @@ void Editor::drawAssetBrowser() {
         ImGui::PopStyleColor();
     }
 
-    const std::string& detailed = m_assetPinned.empty() ? m_assetSelected : m_assetPinned;
-    const f32 avail = ImGui::GetContentRegionAvail().y;
-    const f32 splitter = std::max(4.0f, ImGui::GetStyle().ItemSpacing.y);
-    if (m_assetDetailHeight <= 0.0f) m_assetDetailHeight = avail * 0.4f;
-    const f32 minPart = ImGui::GetFrameHeight() * 3.0f;
-    const bool details = !detailed.empty() && avail > minPart * 2.0f + splitter;
-    const f32 detailHeight = details ? std::clamp(m_assetDetailHeight, minPart, avail - minPart - splitter) : 0.0f;
-
-    if (ImGui::BeginChild("##assetTree", ImVec2(0.0f, details ? avail - detailHeight - splitter : 0.0f))) {
+    // The selected file's details are in the inspector (the right column)
+    if (ImGui::BeginChild("##assetTree", ImVec2(0.0f, 0.0f))) {
         if (searching) {
             if (m_assetAll.empty() && directoryExists(root)) collectFiles(root, {}, m_assetAll);
             size_t shown = 0;
@@ -519,6 +497,11 @@ void Editor::drawAssetBrowser() {
                 for (const std::string& f : favorites) drawAssetFileRow(root, f, true);
                 ImGui::TreePop();
             }
+            // Data documents (tuning, tables, reactions) first: a click opens one as a tab beside the viewport
+            if (projectHas("data") && ImGui::TreeNodeEx("##dataDocs", ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_SpanAvailWidth, "%s  %s", icon::kData, tr("Data"))) {
+                drawDataDocList();
+                ImGui::TreePop();
+            }
             if (directoryExists(root)) {
                 if (!m_assetOpenTo.empty()) ImGui::SetNextItemOpen(true);
                 if (ImGui::TreeNodeEx("##assetsRoot", ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_SpanAvailWidth, "%s  assets", icon::kFolder)) {
@@ -531,14 +514,6 @@ void Editor::drawAssetBrowser() {
         }
     }
     ImGui::EndChild();
-
-    if (details) {
-        // Drag the gap between the tree and the details to share the height
-        ImGui::InvisibleButton("##assetSplit", ImVec2(-1.0f, splitter));
-        if (ImGui::IsItemHovered() || ImGui::IsItemActive()) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeNS);
-        if (ImGui::IsItemActive()) m_assetDetailHeight = std::clamp(detailHeight - ImGui::GetIO().MouseDelta.y, minPart, avail - minPart - splitter);
-        drawAssetPreview(root);
-    }
 
     if (m_assetUsesOpen) {
         ImGui::OpenPopup("##assetUses");
@@ -596,7 +571,7 @@ static void budgetRow(const char* label, u32 used, u32 limit) {
     ImGui::PopStyleColor();
 }
 
-// Right of the file list: a model's triangle, material, bone and texture counts against the budget of its kind folder (the same limits the load warns
+// Inspector for a file: a model's triangle, material, bone and texture counts against the budget of its kind folder (the same limits the load warns
 // with), a sound's waveform with a play button, and the size of any file
 void Editor::drawAssetPreview(const std::string& root) {
     ImGui::BeginChild("##assetPreview", ImVec2(0.0f, 0.0f));
@@ -614,6 +589,21 @@ void Editor::drawAssetPreview(const std::string& root) {
         ImGui::SameLine();
     }
     ImGui::TextUnformatted(relative.c_str());
+    if (isModel(name) || assetKindOf(name) == 5) { // the picture the browser rows no longer draw: a model's render or the image itself
+        const unsigned long long picture = isModel(name) ? m_thumbnails.texture(relative, m_renderer) : assetImageThumb(relative, full);
+        const f32 side = std::min(ImGui::GetContentRegionAvail().x, ImGui::GetFontSize() * 14.0f);
+        const ImVec2 min = ImGui::GetCursorScreenPos();
+        const ImVec2 max(min.x + side, min.y + side);
+        ImDrawList* pictureDraw = ImGui::GetWindowDrawList();
+        pictureDraw->AddRectFilled(min, max, ImGui::GetColorU32(ImGuiCol_FrameBg));
+        if (picture) pictureDraw->AddImage(ImTextureRef(static_cast<ImTextureID>(picture)), min, max);
+        else {
+            const char* glyph = assetIcon(name);
+            const ImVec2 g = ImGui::CalcTextSize(glyph);
+            pictureDraw->AddText(ImVec2(min.x + (side - g.x) * 0.5f, min.y + (side - g.y) * 0.5f), ImGui::GetColorU32(ImGuiCol_TextDisabled), glyph);
+        }
+        ImGui::Dummy(ImVec2(side, side));
+    }
     if (FILE* f = openFile(full, "rb")) {
         fseek(f, 0, SEEK_END);
         const long bytes = ftell(f);
@@ -802,7 +792,7 @@ void Editor::renameAsset(const std::string& from, const std::string& toRaw) {
 // Asset browser double-click: the program picked for this file type (right-click > Open With > Always Open ... With), else the
 // first opener (the editor's own page or the suite tool for its files), the code editor when [Preferences] says so for text,
 // and the system's program for everything else (text files too: the user's own text app, not a tab here).
-// Sounds, pictures and models are shown in the details under the tree.
+// Sounds, pictures and models are shown in the inspector.
 void Editor::openAsset(const std::string& relative, const std::string& fullPath) {
     const size_t slash = relative.rfind('/');
     const std::string name = slash == std::string::npos ? relative : relative.substr(slash + 1);
@@ -815,7 +805,7 @@ void Editor::openAsset(const std::string& relative, const std::string& fullPath)
     }
     if (textFile(name) && m_prefs.textInCodeEditor && openAssetWith(relative, fullPath, "ide")) return;
     const int kind = assetKindOf(name);
-    if (!textFile(name) && (kind == 1 || kind == 4 || kind == 5)) return; // shown in the details under the tree
+    if (!textFile(name) && (kind == 1 || kind == 4 || kind == 5)) return; // shown in the inspector
     openInExplorer(fullPath);
 }
 

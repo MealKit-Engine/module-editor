@@ -304,7 +304,8 @@ int main(int argc, char** argv) {
         else if (pick.rfind("effects", 0) == 0) feedback.playEffect(value, editor.previewPoint());
     });
     editor.setFeedback(&feedback);
-    editor.setEngineTables(asset::engineTables()); // engine tables shown in the [Tables] panel: IK chains (bindings, animation, cutscenes are text files)
+    // engine tables shown in the [Tables] panel: IK chains (bindings, animation, cutscenes are text files). A 2D project has no skeletons to put them on
+    if (!project.settings.view2d) editor.setEngineTables(asset::engineTables());
     editor.setToolPaths(opt.toolPaths);
     editor.setAutomated(opt.frames > 0);
     editor.setProject(project);

@@ -74,7 +74,9 @@ void selectableText(const char* id, const std::string& text, f32 width, bool dim
 
 // Read-only table (name | value). Structs/arrays/Pools can be expanded. Large Pools draw only visible rows.
 // watch: right-clicking a number row offers "Watch as Graph" and passes its path ("a.b", "a[2]", "pool[5].c", as reflect::resolvePath reads it)
-void drawFieldsReadOnly(const reflect::TypeInfo& type, const void* data, const std::function<void(const std::string& path)>& watch = {});
+// pin: right-clicking any value row offers "Pin to Watch" and passes its path the same way
+void drawFieldsReadOnly(const reflect::TypeInfo& type, const void* data, const std::function<void(const std::string& path)>& watch = {},
+                        const std::function<void(const std::string& path)>& pin = {});
 
 // One "name | value" row: draws the name in the left column (shortened with its full text in a tooltip), makes the next
 // widget fill the value column, and returns the hidden label to give that widget:

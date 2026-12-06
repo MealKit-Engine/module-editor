@@ -115,6 +115,7 @@ private:
     bool m_confirmUpdateAll = false;
     bool m_changed = false;
     std::string m_status;
+    float m_listWidth = 0.0f; // the list beside the details, dragged by the gap between them (0 = 20 em at first)
 };
 
 } // namespace mealkit::editor

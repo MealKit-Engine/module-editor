@@ -49,8 +49,8 @@ const ImVec4 kPlayColor(0.42f, 0.24f, 0.08f, 1.0f); // menu bar during play
 // ---------------------------------------------------------------- UI
 
 // Predefined layouts (Rider / Godot: project files on the left, the work in the middle, its details on the right):
-// [Assets] down the left; the viewport in the middle with [Modules] as the tab behind it; [Console] and the other diagnostics
-// under the middle; [Data] down the right. Play shrinks the bottom row and brings [Simulation State] to front; Data widens the right
+// [Assets] (with the data documents) down the left; the viewport in the middle with [Modules] and open data documents as tabs beside it;
+// [Console] and the other diagnostics under the middle; the inspector down the right with [Simulation State] behind it, which play brings forward
 void Editor::setupDefaultLayout(u32 dockId, LayoutPreset preset) {
     m_sceneOpen = true;
     ImGuiViewport* viewport = ImGui::GetMainViewport();
@@ -70,10 +70,11 @@ void Editor::setupDefaultLayout(u32 dockId, LayoutPreset preset) {
     ImGui::DockBuilderDockWindow("Assets###Assets", left);
     ImGui::DockBuilderDockWindow(kUiWindow, center);              // automated captures only (--ui)
     ImGui::DockBuilderDockWindow("Previews###Previews", right); // automated captures only (--lookdev)
-    ImGui::DockBuilderDockWindow("Data###Data", right);
+    ImGui::DockBuilderDockWindow("Simulation State###SimState", right); // only means something during play: play brings it forward
+    ImGui::DockBuilderDockWindow("Inspector###Data", right);
     // Diagnostics are tabs of the bottom row, open or not, so one opened later lands there; the console is docked last (front)
     for (const char* name : {"Build Output###BuildOutput", "Profiler###Profiler", "Memory###Memory", "Sound Monitor###SoundMonitor",
-                             "Simulation State###SimState", "Tests###Tests", "Balance###Balance", "Console###Console"})
+                             "Tests###Tests", "Balance###Balance", "Console###Console"})
         ImGui::DockBuilderDockWindow(name, bottom);
     ImGui::DockBuilderFinish(dockId);
     m_assetsOpen = m_dataOpen = m_modulesOpen = true;
@@ -120,10 +121,7 @@ void Editor::drawMenuBar() {
             if (!chosen.empty() && chosen != m_scenePath) openSceneFile(chosen);
         }
         ImGui::Separator();
-        if (hasSceneTool() && ImGui::MenuItem(tr("Open in MkRender"), nullptr, false, !m_scenePath.empty())) {
-            const std::string assets = m_project.directory + MEALKIT_SEP "assets" MEALKIT_SEP;
-            openInSceneTool(m_scenePath.rfind(assets, 0) == 0 ? m_scenePath.substr(assets.size()) : m_scenePath);
-        }
+        if (hasSceneTool() && ImGui::MenuItem(tr("Open in MkRender"), nullptr, false, !m_scenePath.empty())) openSceneInMkRender();
         ImGui::Separator();
         commandMenuItem("Open Replay...");
         ImGui::EndMenu();
@@ -170,17 +168,17 @@ void Editor::drawMenuBar() {
         ImGui::Separator();
         commandMenuItem("Viewport", &m_sceneOpen);
         commandMenuItem("Assets", &m_assetsOpen);
-        commandMenuItem("Data", &m_dataOpen); // tuning, tables, feedback and sounds are its pages (their commands stay in the palette)
+        commandMenuItem("Inspector", &m_dataOpen); // data documents open from [Assets] > Data (their commands stay in the palette)
         commandMenuItem("Modules", &m_modulesOpen);
         ImGui::Separator();
         commandMenuItem("Console", &m_consoleOpen);
         commandMenuItem("Build Output", &m_buildOutputOpen);
         commandMenuItem("Profiler", &m_profilerOpen);
+        if (projectHas("sim")) commandMenuItem("Simulation State", &m_simStateOpen);
         // Rarely open in the same session: one level down (the palette still finds them by name)
         if (ImGui::BeginMenu(tr("More Diagnostics"))) {
             commandMenuItem("Memory", &m_memoryOpen);
             if (m_audio && projectHas("audio")) commandMenuItem("Sound Monitor", &m_soundMonitorOpen);
-            if (projectHas("sim")) commandMenuItem("Simulation State", &m_simStateOpen);
             commandMenuItem("Tests", &m_testsOpen);
             commandMenuItem("Balance", &m_balanceOpen);
             ImGui::EndMenu();
@@ -322,13 +320,13 @@ void Editor::drawStatusBar() {
             // Space between groups instead of divider characters
             const auto gap = [] { ImGui::Dummy(ImVec2(ImGui::GetFontSize() * 0.75f, 0.0f)); };
             collectProgress();
-            // Only what changes and needs a look: running tasks, unsaved work, play state and the hovered item's hint. The scene and
+            // Only what changes and needs a look: running tasks, unsaved work and the hovered item's hint. The scene and
             // the game code state are elsewhere already (title bar, the viewport's build dot, the play button's tooltip)
             if (drawProgressSummary()) gap();
             drawUnsavedStatus();
-            if (m_mode == Mode::Play) ImGui::TextUnformatted(m_playStatus.c_str());
-            else if (!shownHint().empty()) ImGui::TextDisabled("%s", shownHint().c_str()); // hovered item's tooltip, first line
-            else if (m_sceneHovered) // only when it applies; messages show as notices over the viewport (drawNotices)
+            // The play status is on the viewport's top row; the hovered item's hint is the only text here
+            if (!shownHint().empty()) ImGui::TextDisabled("%s", shownHint().c_str()); // hovered item's tooltip, first line
+            else if (m_sceneHovered && m_mode == Mode::Edit) // only when it applies; messages show as notices over the viewport (drawNotices)
                 ImGui::TextDisabled(
                     "%s", tr("Camera: right drag + WASD/QE, wheel for speed | Select: click | Hold Ctrl on gizmo: snap"));
             ImGui::PopClipRect();

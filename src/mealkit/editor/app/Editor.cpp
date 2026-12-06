@@ -101,6 +101,7 @@ void Editor::shutdown() {
 
 // Which panels are open, next to the project's layout.ini. ImGui saves where windows are docked but not these flags: a closed flag removes the tab
 void Editor::loadPanelState() {
+    m_watches.clear();
     std::string text;
     if (m_automated || m_panelStatePath.empty() || !readTextFile(m_panelStatePath, text)) return;
     const std::pair<const char*, bool*> panels[] = {{"scene", &m_sceneOpen}, {"assets", &m_assetsOpen},
@@ -129,6 +130,7 @@ void Editor::loadPanelState() {
             setFoldedListPanes(ids);
         }
         if (key == "buildProfile") m_buildPanel.setActiveProfileId(line.substr(space + 1));
+        if (key == "watch") m_watches.push_back(line.substr(space + 1));
         if (key == "previewPage" && value >= 0 && value <= static_cast<int>(PreviewPage::Cutscene)) m_previewPage = static_cast<PreviewPage>(value);
     }
     if (oldDebug) m_consoleOpen = true;
@@ -157,6 +159,7 @@ void Editor::savePanelState() const {
         text += "\n";
     }
     if (!m_buildPanel.activeProfileId().empty()) text += "buildProfile " + m_buildPanel.activeProfileId() + "\n";
+    for (const std::string& w : m_watches) text += "watch " + w + "\n";
     writeTextFile(m_panelStatePath, text);
 }
 
@@ -475,6 +478,11 @@ bool Editor::openInSceneTool(const std::string& sceneFile) {
     return t && launchTool(*t, m_project.directory, sceneFile);
 }
 
+bool Editor::openSceneInMkRender() {
+    const std::string assets = m_project.directory + MEALKIT_SEP "assets" MEALKIT_SEP;
+    return openInSceneTool(m_scenePath.rfind(assets, 0) == 0 ? m_scenePath.substr(assets.size()) : m_scenePath);
+}
+
 void Editor::focusPanelNow() {
     ImGui::SetNextWindowFocus();
     if (--m_focusFrames <= 0) m_focusPanel = nullptr;
@@ -579,8 +587,10 @@ void Editor::setMode(Mode mode) {
     if (mode == Mode::Play) {
         m_logPanel.onPlayStart();
         m_sceneOpen = true; // the game must be seen
-        if (projectHas("sim")) openDebugPage(DebugPage::State); // the simulation state during play
+        if (projectHas("sim")) openDebugPage(DebugPage::State); // the simulation state takes the inspector's place during play
         m_sceneFrontFrames = m_simStateFront + 2; // outlasts that request so the game view ends up with the keyboard
+    } else if (m_dataOpen) {
+        m_inspectorFront = 3; // the inspector comes back in front of the simulation state
     }
 }
 
@@ -643,8 +653,14 @@ void Editor::drawState() {
         return;
     }
     ImGui::TextDisabled(tr("%s (read-only)"), m_stateView.type->name);
+    drawWatches();
     drawStateGraphs();
-    drawFieldsReadOnly(*m_stateView.type, m_stateView.data, [this](const std::string& path) { watchStatePath(path); });
+    if (sectionHeader(tr("All Fields"), ImGuiTreeNodeFlags_DefaultOpen))
+        drawFieldsReadOnly(*m_stateView.type, m_stateView.data, [this](const std::string& path) { watchStatePath(path); },
+                           [this](const std::string& path) {
+                               if (std::find(m_watches.begin(), m_watches.end(), path) == m_watches.end()) m_watches.push_back(path);
+                               savePanelState();
+                           });
     if (!systems::flowTrace().empty() && ImGui::CollapsingHeader(tr("Flow rows run (newest first)"))) {
         const std::vector<systems::FlowTrace>& trace = systems::flowTrace();
         for (size_t i = trace.size(); i-- > 0;) ImGui::TextWrapped("%u  %s", static_cast<unsigned>(trace[i].tick), trace[i].text.c_str());
@@ -708,7 +724,7 @@ void Editor::tagCommandModules() {
     };
     static constexpr ModuleOf kModuleOf[] = {
         {"Viewport", "scene"},
-        {"Assets", "asset"},     {"Data", "data"},         {"Tuning", "data"},     {"Tables", "data"},
+        {"Assets", "asset"},     {"Inspector", "asset"},         {"Tuning", "data"},     {"Tables", "data"},
         {"Feedback", "feedback"}, {"Effects", "feedback"}, {"Sounds", "audio"},    {"Simulation State", "sim"},
         {"Sound Monitor", "audio"},
     };
@@ -730,7 +746,7 @@ void Editor::closePanelsOfMissingModules() {
     if (m_projectAllModules) return;
     if (!projectHas("scene")) m_sceneOpen = false;
     if (!projectHas("asset")) m_assetsOpen = false;
-    if (!projectHas("data")) m_dataOpen = false;
+    if (!projectHas("data") && !projectHas("asset")) m_dataOpen = false;
     if (!projectHas("render")) m_previewOpen = false;
     if (!projectHas("ui")) m_uiWorkspaceOpen = false;
 }

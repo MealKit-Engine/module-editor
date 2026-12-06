@@ -890,11 +890,24 @@ void ModulesPanel::draw(const ProjectInfo& project, const std::string& engineDir
     const bool showLog = !m_log.empty() && !m_confirmUpdateAll;
     const ImVec2 bodySize(0.0f, showLog ? std::max(ImGui::GetContentRegionAvail().y - logHeight, logHeight) : 0.0f);
     if (ImGui::BeginChild(showLog ? "##bodyLog" : "##body", bodySize, showLog ? ImGuiChildFlags_ResizeY : ImGuiChildFlags_None)) {
-        // The list stays on the left at any width (no fold into a drop-down): a narrow window gives it half
-        const float listWidth = std::min(ImGui::GetFontSize() * 20.0f, ImGui::GetContentRegionAvail().x * 0.5f);
+        // The list stays on the left at any width (no fold into a drop-down). The gap between it and the details is dragged to share the width
+        const float avail = ImGui::GetContentRegionAvail().x;
+        const float splitter = std::max(4.0f, ImGui::GetStyle().ItemSpacing.x);
+        const float minPart = ImGui::GetFontSize() * 8.0f;
+        if (m_listWidth <= 0.0f) m_listWidth = ImGui::GetFontSize() * 20.0f;
+        const float listWidth = avail > minPart * 2.0f + splitter ? std::clamp(m_listWidth, minPart, avail - minPart - splitter) : avail * 0.5f;
         if (ImGui::BeginChild("##moduleList", ImVec2(listWidth, 0.0f))) drawList();
         ImGui::EndChild();
-        ImGui::SameLine();
+        ImGui::SameLine(0.0f, 0.0f);
+        ImGui::InvisibleButton("##listSplit", ImVec2(splitter, std::max(ImGui::GetContentRegionAvail().y, 1.0f)));
+        if (ImGui::IsItemHovered() || ImGui::IsItemActive()) {
+            ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
+            const ImVec2 lo = ImGui::GetItemRectMin(), hi = ImGui::GetItemRectMax();
+            const float x = std::floor((lo.x + hi.x) * 0.5f);
+            ImGui::GetWindowDrawList()->AddLine(ImVec2(x, lo.y), ImVec2(x, hi.y), ImGui::GetColorU32(ImGui::IsItemActive() ? ImGuiCol_SeparatorActive : ImGuiCol_SeparatorHovered));
+        }
+        if (ImGui::IsItemActive()) m_listWidth = std::clamp(listWidth + ImGui::GetIO().MouseDelta.x, minPart, std::max(minPart, avail - minPart - splitter));
+        ImGui::SameLine(0.0f, 0.0f);
         if (ImGui::BeginChild("##moduleDetails", ImVec2(0.0f, 0.0f), ImGuiChildFlags_AlwaysUseWindowPadding)) drawDetails(editing && !busy);
         ImGui::EndChild();
     }
