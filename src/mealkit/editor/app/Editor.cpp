@@ -1,3 +1,4 @@
+#include <mkkit/Style.h>
 #include "mealkit/editor/app/Editor.h"
 #include "mealkit/editor/builds/SharedBuild.h"
 #include "mealkit/editor/app/EditorColors.h"
@@ -103,8 +104,7 @@ void Editor::loadPanelState() {
     std::string text;
     if (m_automated || m_panelStatePath.empty() || !readTextFile(m_panelStatePath, text)) return;
     const std::pair<const char*, bool*> panels[] = {{"scene", &m_sceneOpen}, {"assets", &m_assetsOpen},
-                                                    {"data", &m_dataOpen},   {"previews", &m_previewOpen},
-                                                    {"modules", &m_modulesOpen}, {"ui", &m_uiWorkspaceOpen},
+                                                    {"data", &m_dataOpen},   {"modules", &m_modulesOpen},
                                                     {"console", &m_consoleOpen}, {"buildOutput", &m_buildOutputOpen}, {"profiler", &m_profilerOpen}, {"simState", &m_simStateOpen},
                                                     {"memory", &m_memoryOpen}, {"soundMonitor", &m_soundMonitorOpen}, {"tests", &m_testsOpen}, {"balance", &m_balanceOpen}};
     bool oldDebug = false; // "debug 1" from before the [Debug] window was split: its log page is the console
@@ -141,9 +141,7 @@ void Editor::savePanelState() const {
     add("scene", m_sceneOpen);
     add("assets", m_assetsOpen);
     add("data", m_dataOpen);
-    add("previews", m_previewOpen);
     add("modules", m_modulesOpen);
-    add("ui", m_uiWorkspaceOpen);
     add("console", m_consoleOpen);
     add("buildOutput", m_buildOutputOpen);
     add("profiler", m_profilerOpen);
@@ -190,6 +188,11 @@ void Editor::update(f64 dt) {
     if (!m_layoutLoad.empty()) { // only between frames
         ImGui::LoadIniSettingsFromDisk(m_layoutLoad.c_str());
         m_layoutLoad.clear();
+        m_maximized.clear();
+    }
+    if (!m_layoutLoadText.empty()) {
+        ImGui::LoadIniSettingsFromMemory(m_layoutLoadText.c_str(), m_layoutLoadText.size());
+        m_layoutLoadText.clear();
     }
     m_imgui.newFrame([this] { runTestInput(); });
     ImGuizmo::BeginFrame();
@@ -218,7 +221,9 @@ void Editor::update(f64 dt) {
     drawStatusBar();
 
     const ImGuiID dockId = ImGui::GetID("MealKitDockSpace");
+    m_maxDockId = ImGui::GetID("MealKitMaximized");
     if (m_layoutReset || !ImGui::DockBuilderGetNode(dockId)) {
+        m_maximized.clear();
         setupDefaultLayout(dockId, m_layoutPreset);
         m_layoutReset = false;
     }
@@ -235,10 +240,26 @@ void Editor::update(f64 dt) {
         ImGui::PopStyleVar(2);
         // The gaps between docked panels are painted in WindowBg: make them the dark gutter so panels read as separate without lines
         ImGui::PushStyleColor(ImGuiCol_WindowBg, ImGui::GetStyleColorVec4(ImGuiCol_MenuBarBg));
-        // Maximized viewport: the dock space keeps its panels but shows none (drawSceneWindow draws the viewport over it)
-        if (!m_sceneOpen) m_sceneMaximized = false;
-        ImGui::DockSpace(dockId, ImVec2(0.0f, 0.0f), m_sceneMaximized ? ImGuiDockNodeFlags_KeepAliveOnly : ImGuiDockNodeFlags_None);
+        // A maximized window: this dock space keeps its panels but shows none; the window is in the maximized dock space below
+        ImGui::DockSpace(dockId, ImVec2(0.0f, 0.0f), m_maximized.empty() ? ImGuiDockNodeFlags_None : ImGuiDockNodeFlags_KeepAliveOnly);
         ImGui::PopStyleColor();
+        ImGui::End();
+    }
+    if (!m_maximized.empty()) {
+        const ImGuiViewport* main = ImGui::GetMainViewport();
+        ImGui::SetNextWindowPos(main->WorkPos);
+        ImGui::SetNextWindowSize(main->WorkSize);
+        ImGui::SetNextWindowViewport(main->ID);
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
+        // In front of the main host (whose hidden panels would otherwise still take the mouse) and clear like it: a maximized
+        // viewport shows the 3D picture on the back buffer
+        const ImGuiWindow* shown = ImGui::FindWindowByName("##MaximizedHost");
+        if (!shown || !shown->WasActive) ImGui::SetNextWindowFocus();
+        ImGui::Begin("##MaximizedHost", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoDocking |
+                                                     ImGuiWindowFlags_NoNavFocus | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoSavedSettings);
+        ImGui::PopStyleVar(2);
+        ImGui::DockSpace(m_maxDockId, ImVec2(0.0f, 0.0f), ImGuiDockNodeFlags_NoDockingSplit);
         ImGui::End();
     }
     drawSceneWindow(dockId);
@@ -256,16 +277,16 @@ void Editor::update(f64 dt) {
 
     const bool editing = m_mode == Mode::Edit;
     drawDataHub(dt, editing);
-    drawDebugWindow(DebugPage::Log, std::string(icon::kLog) + "  " + (m_problems.empty() ? std::string(tr("Console")) : trf("Console (%zu)", m_problems.size())) + "###Console", &m_consoleOpen, &m_consoleFront);
-    drawDebugWindow(DebugPage::Build, std::string(icon::kBuild) + "  " + (m_buildPanel.running() ? std::string(tr("Build Output")) + " ..." : std::string(tr("Build Output"))) + "###BuildOutput", &m_buildOutputOpen, &m_buildOutputFront);
-    drawDebugWindow(DebugPage::Performance, std::string(icon::kPerformance) + "  " + tr("Profiler") + "###Profiler", &m_profilerOpen, &m_profilerFront);
-    drawDebugWindow(DebugPage::Memory, std::string(icon::kPerformance) + "  " + tr("Memory") + "###Memory", &m_memoryOpen, &m_memoryFront);
+    drawDebugWindow(DebugPage::Log, std::string(tr("Console")) + "###Console", &m_consoleOpen, &m_consoleFront);
+    drawDebugWindow(DebugPage::Build, std::string() + (m_buildPanel.running() ? std::string(tr("Build Output")) + " ..." : std::string(tr("Build Output"))) + "###BuildOutput", &m_buildOutputOpen, &m_buildOutputFront);
+    drawDebugWindow(DebugPage::Performance, std::string() + tr("Profiler") + "###Profiler", &m_profilerOpen, &m_profilerFront);
+    drawDebugWindow(DebugPage::Memory, std::string() + tr("Memory") + "###Memory", &m_memoryOpen, &m_memoryFront);
     if (m_audio && projectHas("audio"))
-        drawDebugWindow(DebugPage::Sound, std::string(icon::kSound) + "  " + tr("Sound Monitor") + "###SoundMonitor", &m_soundMonitorOpen, &m_soundMonitorFront);
-    if (projectHas("sim")) drawDebugWindow(DebugPage::State, std::string(icon::kState) + "  " + tr("Simulation State") + "###SimState", &m_simStateOpen, &m_simStateFront);
+        drawDebugWindow(DebugPage::Sound, std::string() + tr("Sound Monitor") + "###SoundMonitor", &m_soundMonitorOpen, &m_soundMonitorFront);
+    if (projectHas("sim")) drawDebugWindow(DebugPage::State, std::string() + tr("Simulation State") + "###SimState", &m_simStateOpen, &m_simStateFront);
     const u32 failedTests = m_testsPanel.failedCount();
-    drawDebugWindow(DebugPage::Tests, std::string(icon::kTests) + "  " + (failedTests ? trf("Tests (%u failed)", failedTests) : std::string(tr("Tests"))) + "###Tests", &m_testsOpen, &m_testsFront);
-    drawDebugWindow(DebugPage::Balance, std::string(icon::kBalance) + "  " + tr("Balance") + "###Balance", &m_balanceOpen, &m_balanceFront);
+    drawDebugWindow(DebugPage::Tests, std::string() + (failedTests ? trf("Tests (%u failed)", failedTests) : std::string(tr("Tests"))) + "###Tests", &m_testsOpen, &m_testsFront);
+    drawDebugWindow(DebugPage::Balance, std::string() + tr("Balance") + "###Balance", &m_balanceOpen, &m_balanceFront);
     drawPreviewHub();
     // Editing the sound event table (view-only) saves it so changes are heard immediately (audio rereads the file)
     m_viewTableDirty |= m_tables && m_tables->takeViewTableChanged();
@@ -277,6 +298,7 @@ void Editor::update(f64 dt) {
         m_viewTableTimer = 0.0;
     }
     updateProblems(dt);
+    logNewProblems();
     m_testsPanel.poll(m_project, dt);
     m_balancePanel.poll(m_project);
     updateStateGraphs();
@@ -319,9 +341,43 @@ void Editor::update(f64 dt) {
     reportSimProblems();
 
 
+    maximizeOnTabDoubleClick();
     drawPopups();
     drawEngineRestartPrompt();
     updateTitle();
+}
+
+// A double click on any docked window's tab maximizes it; on the maximized one's tab it restores the layout
+void Editor::maximizeOnTabDoubleClick() {
+    if (!ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) return;
+    const ImGuiContext& g = *ImGui::GetCurrentContext();
+    const ImGuiID hovered = g.HoveredId ? g.HoveredId : g.HoveredIdPreviousFrame;
+    if (!hovered) return;
+    for (ImGuiWindow* window : g.Windows)
+        if (window->DockIsActive && window->TabId == hovered) {
+            toggleMaximized(window->Name);
+            return;
+        }
+}
+
+void Editor::toggleMaximized(const char* windowName) {
+    if (!m_maximized.empty()) { // restore: the whole layout as it was
+        m_layoutLoadText = m_restoreLayout;
+        m_restoreLayout.clear();
+        m_maximized.clear();
+        return;
+    }
+    size_t size = 0;
+    const char* ini = ImGui::SaveIniSettingsToMemory(&size);
+    m_restoreLayout.assign(ini, size);
+    m_maximized = windowName;
+    const ImGuiID maxId = m_maxDockId;
+    if (!ImGui::DockBuilderGetNode(maxId)) {
+        ImGui::DockBuilderAddNode(maxId, ImGuiDockNodeFlags_DockSpace);
+        ImGui::DockBuilderSetNodeSize(maxId, ImGui::GetMainViewport()->WorkSize);
+    }
+    ImGui::DockBuilderDockWindow(windowName, maxId);
+    ImGui::DockBuilderFinish(maxId);
 }
 
 void Editor::setSimDebug(game::SimDebug* debug, bool canPause) {
@@ -655,7 +711,6 @@ void Editor::tagCommandModules() {
         {"Assets", "asset"},     {"Data", "data"},         {"Tuning", "data"},     {"Tables", "data"},
         {"Feedback", "feedback"}, {"Effects", "feedback"}, {"Sounds", "audio"},    {"Simulation State", "sim"},
         {"Sound Monitor", "audio"},
-        {"Previews", "render"},
     };
     for (mkkit::Command& c : m_commands.all())
         for (const ModuleOf& m : kModuleOf)

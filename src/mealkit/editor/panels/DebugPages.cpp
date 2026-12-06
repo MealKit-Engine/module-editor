@@ -344,23 +344,22 @@ void Editor::updateProblems(f64 dt) {
     }
 }
 
-// Log page: what is wrong right now (kept current, gone once fixed) above what has happened (history). The flag in the filter row shows or hides the list
+// Log page: level filters, search and the lines. What is wrong right now reaches the lines too (logNewProblems), so the Warnings
+// and Errors filters cover it
 void Editor::drawLogPage() {
-    bool anyError = false;
-    for (const Problem& p : m_problems) anyError |= p.error;
-    ImVec4 color = m_problems.empty() ? ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled) : anyError ? color::kDanger : color::kWarning;
-    if (!m_problemsShown) color.w *= 0.5f;
-    ImGui::PushStyleColor(ImGuiCol_Text, color);
-    ImGui::PushStyleColor(ImGuiCol_Button, m_problemsShown ? ImGui::GetStyleColorVec4(ImGuiCol_FrameBg) : ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
-    char label[64];
-    std::snprintf(label, sizeof(label), "%s  %zu###problems", icon::kFlag, m_problems.size());
-    if (ImGui::Button(label)) m_problemsShown = !m_problemsShown;
-    ImGui::PopStyleColor(2);
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("%s", tr("Problems"));
-    ImGui::SameLine();
     m_logPanel.drawFilters();
-    if (m_problemsShown && !m_problems.empty()) drawProblems();
     m_logPanel.drawLines();
+}
+
+void Editor::logNewProblems() {
+    std::set<std::string> now;
+    for (const Problem& p : m_problems) {
+        now.insert(p.text);
+        if (m_problemsLogged.count(p.text)) continue;
+        if (p.error) MEALKIT_ERROR("%s", p.text.c_str());
+        else MEALKIT_WARN("%s", p.text.c_str());
+    }
+    m_problemsLogged = std::move(now); // fixed and broken again later: logged again
 }
 
 void Editor::drawProblems() {

@@ -109,7 +109,7 @@ private:
     Filter m_filter = Filter::All;
     std::string m_tag;      // tag filter (blank: any)
     std::string m_selected; // module name shown on the right
-    bool m_compact = false; // one line per row
+    bool m_compact = true; // one line per row, always (the setting is gone)
     std::string m_confirmRemove;
     RemoveCheck m_removeCheck;
     bool m_confirmUpdateAll = false;

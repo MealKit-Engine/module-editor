@@ -48,9 +48,9 @@ const ImVec4 kPlayColor(0.42f, 0.24f, 0.08f, 1.0f); // menu bar during play
 
 // ---------------------------------------------------------------- UI
 
-// Predefined layouts: the scene view; a column on the right with [Data] (tall field lists) and [Previews] as the tab behind it;
-// a bottom row split into [Assets] (wide: folders | files | preview) on the left and [Debug] on the right, so the log stays in sight while browsing.
-// Play shrinks the bottom row and brings [State] to front; lookdev puts a large [Lookdev] window at the top right with [Data] under it.
+// Predefined layouts (Rider / Godot: project files on the left, the work in the middle, its details on the right):
+// [Assets] down the left; the viewport in the middle with [Modules] as the tab behind it; [Console] and the other diagnostics
+// under the middle; [Data] down the right. Play shrinks the bottom row and brings [Simulation State] to front; Data widens the right
 void Editor::setupDefaultLayout(u32 dockId, LayoutPreset preset) {
     m_sceneOpen = true;
     ImGuiViewport* viewport = ImGui::GetMainViewport();
@@ -58,44 +58,36 @@ void Editor::setupDefaultLayout(u32 dockId, LayoutPreset preset) {
     ImGui::DockBuilderAddNode(dockId, ImGuiDockNodeFlags_DockSpace);
     ImGui::DockBuilderSetNodeSize(dockId, viewport->WorkSize);
     ImGuiID center = dockId;
-    m_previewOpen = true;
-    const f32 rightShare = preset == LayoutPreset::LookDev ? 0.42f : preset == LayoutPreset::Data ? 0.5f : 0.30f;
-    ImGuiID right = ImGui::DockBuilderSplitNode(center, ImGuiDir_Right, rightShare, nullptr, &center);
-    const f32 bottomShare = preset == LayoutPreset::Play ? 0.18f : preset == LayoutPreset::Build ? 0.5f : preset == LayoutPreset::Sound ? 0.4f : preset == LayoutPreset::Data ? 0.2f : 0.26f;
-    ImGuiID bottom = ImGui::DockBuilderSplitNode(center, ImGuiDir_Down, bottomShare, nullptr, &center);
-    const ImGuiID bottomRight = ImGui::DockBuilderSplitNode(bottom, ImGuiDir_Right, 0.4f, nullptr, &bottom);
-    ImGui::DockBuilderDockWindow(kUiWindow, center); // a tab behind the viewport
+    m_sceneListOpen = false;
+    const ImGuiID left = ImGui::DockBuilderSplitNode(center, ImGuiDir_Left, 0.18f, nullptr, &center);
+    const f32 rightShare = preset == LayoutPreset::Data ? 0.45f : 0.30f;
+    const ImGuiID right = ImGui::DockBuilderSplitNode(center, ImGuiDir_Right, rightShare, nullptr, &center);
+    const f32 bottomShare = preset == LayoutPreset::Play ? 0.22f : preset == LayoutPreset::Build ? 0.5f : preset == LayoutPreset::Sound ? 0.4f : 0.28f;
+    const ImGuiID bottom = ImGui::DockBuilderSplitNode(center, ImGuiDir_Down, bottomShare, nullptr, &center);
+    ImGui::DockBuilderDockWindow("Modules###Modules", center); // a tab behind the viewport
     ImGui::DockBuilderDockWindow(kSceneWindow, center);
     m_sceneFrontFrames = 2;
-    if (preset == LayoutPreset::LookDev) {
-        const ImGuiID rightBottom = ImGui::DockBuilderSplitNode(right, ImGuiDir_Down, 0.45f, nullptr, &right);
-        ImGui::DockBuilderDockWindow("Previews###Previews", right);
-        right = rightBottom;
-        openPreviewPage(PreviewPage::LookDev);
-    } else {
-        ImGui::DockBuilderDockWindow("Previews###Previews", right);
-    }
-    ImGui::DockBuilderDockWindow("Data###Data", right); // docked last: the front tab of the right column
-    ImGui::DockBuilderDockWindow("Assets###Assets", bottom);
-    // Debug windows are tabs of the bottom right strip, open or not, so one opened later lands there
+    ImGui::DockBuilderDockWindow("Assets###Assets", left);
+    ImGui::DockBuilderDockWindow(kUiWindow, center);              // automated captures only (--ui)
+    ImGui::DockBuilderDockWindow("Previews###Previews", right); // automated captures only (--lookdev)
+    ImGui::DockBuilderDockWindow("Data###Data", right);
+    // Diagnostics are tabs of the bottom row, open or not, so one opened later lands there; the console is docked last (front)
     for (const char* name : {"Build Output###BuildOutput", "Profiler###Profiler", "Memory###Memory", "Sound Monitor###SoundMonitor",
                              "Simulation State###SimState", "Tests###Tests", "Balance###Balance", "Console###Console"})
-        ImGui::DockBuilderDockWindow(name, bottomRight);
+        ImGui::DockBuilderDockWindow(name, bottom);
     ImGui::DockBuilderFinish(dockId);
+    m_assetsOpen = m_dataOpen = m_modulesOpen = true;
     m_consoleOpen = true;
     m_consoleFront = 3;
     if (preset == LayoutPreset::Play && projectHas("sim")) openDebugPage(DebugPage::State);
-    if (preset == LayoutPreset::Ui) openUiPanel(); // the UI window in front of the viewport, [Data] beside it for the strings and tuning
-    if (preset == LayoutPreset::Sound && m_audio && projectHas("audio")) { // sound monitor beside a tall [Assets] (previews), the sounds page in [Data]
+    if (preset == LayoutPreset::Sound && m_audio && projectHas("audio")) { // the sound monitor in front at the bottom, the sounds page in [Data]
         m_soundMonitorOpen = true;
         m_soundMonitorFront = 3;
         openDataPage(DataPage::Sounds, 0);
     }
-    if (preset == LayoutPreset::Data) openDataPage(DataPage::Tuning, 0); // [Data] gets half of the width
-    if (preset == LayoutPreset::Build) { // build output and console big at the bottom, the settings window floating
-        ImGui::DockBuilderDockWindow("Console###Console", bottom);
-        ImGui::DockBuilderDockWindow("Build Output###BuildOutput", bottom);
-        m_consoleOpen = m_buildOutputOpen = true;
+    if (preset == LayoutPreset::Data) openDataPage(DataPage::Tuning, 0);
+    if (preset == LayoutPreset::Build) { // build output in front of a tall bottom row, the profiles window floating
+        m_buildOutputOpen = true;
         m_buildOutputFront = 3;
         m_buildSettingsOpen = true;
     }
@@ -112,13 +104,6 @@ void Editor::drawMenuBar() {
     if (ImGui::BeginMenu(tr("Project"))) {
         commandMenuItem("Settings..."); // a floating dialog: project settings, preferences, tools and shortcuts are its pages
         ImGui::Separator();
-        // Back to the project list: MealKit Manager. The editor stays open
-        if (ImGui::MenuItem(tr("Project Manager"))) {
-            const std::string manager = editorUserDirectory() + MEALKIT_SEP "manager" MEALKIT_SEP "MealKitManager" + exeSuffix();
-            if (!fileExists(manager)) setStatus(tr("MealKit Manager is not installed"), true);
-            else if (!launchDetached(manager, "--engine \"" + m_engineDirectory + "\"", m_engineDirectory))
-                setStatus(tr("Could not start MealKit Manager"), true);
-        }
         commandMenuItem("Open Project Folder");
         commandMenuItem("Open Release Folder");
         ImGui::Separator();
@@ -152,10 +137,13 @@ void Editor::drawMenuBar() {
     if (ImGui::BeginMenu(tr("Window"))) {
         // Layouts first: one pick gives a whole set of windows. Then windows by what they are for
         if (ImGui::BeginMenu(tr("Layout"))) {
-            const char* names[] = {tr("Edit"), tr("Play"), tr("Look Dev"), tr("Build"), tr("UI"), tr("Sounds"), tr("Data")};
-            for (int i = 0; i < 7; ++i)
-                if (ImGui::MenuItem(names[i], nullptr, static_cast<int>(m_layoutPreset) == i)) {
-                    m_layoutPreset = static_cast<LayoutPreset>(i);
+            // Look Dev and UI (numbers 2 and 4) are gone with their windows: MkRender and MkUI do that work
+            const std::pair<LayoutPreset, const char*> presets[] = {{LayoutPreset::Edit, tr("Edit")}, {LayoutPreset::Play, tr("Play")},
+                                                                    {LayoutPreset::Build, tr("Build")}, {LayoutPreset::Sound, tr("Sounds")},
+                                                                    {LayoutPreset::Data, tr("Data")}};
+            for (const auto& [preset, name] : presets)
+                if (ImGui::MenuItem(name, nullptr, m_layoutPreset == preset)) {
+                    m_layoutPreset = preset;
                     m_layoutReset = true;
                 }
             ImGui::Separator();
@@ -179,30 +167,25 @@ void Editor::drawMenuBar() {
             ImGui::EndDisabled();
             ImGui::EndMenu();
         }
-        ImGui::SeparatorText(tr("Work"));
-        commandMenuItem("Viewport", &m_sceneOpen, icon::kCube);
-        if (projectHas("ui")) commandMenuItem("UI", &m_uiWorkspaceOpen, icon::kPreview);
-        if (projectHas("scene")) commandMenuItem("Scenes", &m_sceneListOpen, icon::kTree);
-        ImGui::SeparatorText(tr("Content"));
-        commandMenuItem("Assets", &m_assetsOpen, icon::kFolder);
-        commandMenuItem("Data", &m_dataOpen, icon::kData); // tuning, tables, feedback and sounds are its pages (their commands stay in the palette)
-        commandMenuItem("Previews", &m_previewOpen, icon::kPreview); // look dev and cutscenes are its pages
-        commandMenuItem("Modules", &m_modulesOpen, icon::kModule); // puzzle piece, as in the window title; engine and source modules of the project, and the registry
-        ImGui::SeparatorText(tr("Diagnostics"));
-        commandMenuItem("Console", &m_consoleOpen, icon::kLog);
-        commandMenuItem("Build Output", &m_buildOutputOpen, icon::kBuild);
-        commandMenuItem("Profiler", &m_profilerOpen, icon::kPerformance);
+        ImGui::Separator();
+        commandMenuItem("Viewport", &m_sceneOpen);
+        commandMenuItem("Assets", &m_assetsOpen);
+        commandMenuItem("Data", &m_dataOpen); // tuning, tables, feedback and sounds are its pages (their commands stay in the palette)
+        commandMenuItem("Modules", &m_modulesOpen);
+        ImGui::Separator();
+        commandMenuItem("Console", &m_consoleOpen);
+        commandMenuItem("Build Output", &m_buildOutputOpen);
+        commandMenuItem("Profiler", &m_profilerOpen);
         // Rarely open in the same session: one level down (the palette still finds them by name)
         if (ImGui::BeginMenu(tr("More Diagnostics"))) {
-            commandMenuItem("Memory", &m_memoryOpen, icon::kPerformance);
-            if (m_audio && projectHas("audio")) commandMenuItem("Sound Monitor", &m_soundMonitorOpen, icon::kSound);
-            if (projectHas("sim")) commandMenuItem("Simulation State", &m_simStateOpen, icon::kState);
-            commandMenuItem("Tests", &m_testsOpen, icon::kTests);
-            commandMenuItem("Balance", &m_balanceOpen, icon::kBalance);
+            commandMenuItem("Memory", &m_memoryOpen);
+            if (m_audio && projectHas("audio")) commandMenuItem("Sound Monitor", &m_soundMonitorOpen);
+            if (projectHas("sim")) commandMenuItem("Simulation State", &m_simStateOpen);
+            commandMenuItem("Tests", &m_testsOpen);
+            commandMenuItem("Balance", &m_balanceOpen);
             ImGui::EndMenu();
         }
         ImGui::Separator();
-        commandMenuItem("Maximize Viewport", &m_sceneMaximized);
         commandMenuItem("Command Palette");
         ImGui::EndMenu();
     }
@@ -282,17 +265,22 @@ void Editor::drawMenuBar() {
 
     // Play options (only before play, so the play controls have the room): player count, with several more join windows open
     if (editing) {
+        // A game without networking has no player count to pick: the drop-down then holds only the play options, behind a chevron
+        const bool multiplayer = projectHas("net");
+        if (!multiplayer) m_playPlayers = 1;
         const char* counts[] = {tr("Solo"), tr("2 players"), tr("3 players"), tr("4 players")};
         const int players = static_cast<int>(m_playPlayers) - 1;
-        const std::string countLabel = std::string(icon::kPeople) + "  " + counts[players];
-        ImGui::SetNextItemWidth(ImGui::CalcTextSize(counts[1]).x + ImGui::GetFrameHeight() * 2.6f);
+        const std::string countLabel = multiplayer ? std::string(icon::kPeople) + "  " + counts[players] : std::string();
+        ImGui::SetNextItemWidth(multiplayer ? ImGui::CalcTextSize(counts[1]).x + ImGui::GetFrameHeight() * 2.6f : ImGui::GetFrameHeight() * 1.2f);
         if (beginCombo("##playOptions", countLabel.c_str(), ImGuiComboFlags_HeightLargest)) {
-            for (int i = 0; i < 4; ++i)
-                if (ImGui::Selectable(counts[i], i == players)) m_playPlayers = static_cast<u32>(i + 1);
-            ImGui::Separator();
-            ImGui::BeginDisabled(m_playPlayers == 1);
-            checkbox(tr("Bots in player windows"), &m_playClientBots);
-            ImGui::EndDisabled();
+            if (multiplayer) {
+                for (int i = 0; i < 4; ++i)
+                    if (ImGui::Selectable(counts[i], i == players)) m_playPlayers = static_cast<u32>(i + 1);
+                ImGui::Separator();
+                ImGui::BeginDisabled(m_playPlayers == 1);
+                checkbox(tr("Bots in player windows"), &m_playClientBots);
+                ImGui::EndDisabled();
+            }
             ImGui::BeginDisabled(m_playPlayers != 1);
             if (checkbox(tr("Start at the first screen"), &m_prefs.playMenus)) savePreferences(m_prefs);
             ImGui::EndDisabled();
@@ -307,7 +295,8 @@ void Editor::drawMenuBar() {
             ImGui::EndCombo();
         }
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
-            ImGui::SetTooltip("%s", tr("With several players the editor hosts and opens more player windows (current scene and tuning, same PC)"));
+            ImGui::SetTooltip("%s", multiplayer ? tr("With several players the editor hosts and opens more player windows (current scene and tuning, same PC)")
+                                                : tr("Play options"));
         ImGui::PopStyleColor();
     } else {
         ImGui::PopStyleColor();
@@ -325,38 +314,17 @@ void Editor::drawStatusBar() {
             // Everything left of the fps counter is clipped before it: a long build status or hint in a narrow window ran under the number
             const char* fps = "0000 fps";
             const f32 fpsX = ImGui::GetWindowWidth() - ImGui::CalcTextSize(fps).x - 16.0f;
-            ImGui::PushClipRect(ImGui::GetWindowPos(), ImVec2(ImGui::GetWindowPos().x + fpsX - ImGui::GetFontSize() * 0.5f, ImGui::GetWindowPos().y + ImGui::GetWindowHeight()), true);
+            // ... and before the bell, so the hint doesn't run under it either
+            const size_t unreadCount = m_noticeHistory.size() - std::min(m_noticeRead, m_noticeHistory.size());
+            const std::string bellLabel = unreadCount ? std::string(icon::kFlag) + " " + std::to_string(unreadCount) : std::string(icon::kFlag);
+            const f32 bellX = fpsX - ImGui::CalcTextSize(bellLabel.c_str()).x - ImGui::GetFontSize() * 1.5f;
+            ImGui::PushClipRect(ImGui::GetWindowPos(), ImVec2(ImGui::GetWindowPos().x + bellX - ImGui::GetFontSize() * 0.5f, ImGui::GetWindowPos().y + ImGui::GetWindowHeight()), true);
             // Space between groups instead of divider characters
             const auto gap = [] { ImGui::Dummy(ImVec2(ImGui::GetFontSize() * 0.75f, 0.0f)); };
-            // The open scene; clicking it while editing lists the project's scenes to switch to
-            {
-                const std::string name = m_scenePath.empty() ? tr("Untitled") : fileName(m_scenePath);
-                ImGui::TextDisabled("%s", name.c_str());
-                if (m_mode == Mode::Edit && !m_project.directory.empty()) {
-                    if (ImGui::IsItemHovered()) {
-                        ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-                        ImGui::SetTooltip("%s", tr("Open another scene"));
-                    }
-                    if (ImGui::IsItemClicked()) ImGui::OpenPopup("##sceneSwitch");
-                    if (ImGui::BeginPopup("##sceneSwitch")) {
-                        const std::string folder = m_project.directory + MEALKIT_SEP "assets" MEALKIT_SEP "scenes";
-                        for (const std::string& f : listFiles(folder, ".scene"))
-                            if (ImGui::Selectable(f.c_str(), f == name) && f != name) openSceneFile(folder + MEALKIT_SEP + f);
-                        ImGui::EndPopup();
-                    }
-                }
-                gap();
-            }
-            ImGui::TextDisabled(tr("%zu objects"), m_scene.entities.size());
-            gap();
             collectProgress();
-            if (drawProgressSummary()) {
-                gap();
-            } else if (!m_gameStatus.empty()) {
-                if (m_gameLoaded) ImGui::TextDisabled("%s", m_gameStatus.c_str());
-                else ImGui::TextColored(ImVec4(0.95f, 0.55f, 0.45f, 1.0f), "%s", m_gameStatus.c_str());
-                gap();
-            }
+            // Only what changes and needs a look: running tasks, unsaved work, play state and the hovered item's hint. The scene and
+            // the game code state are elsewhere already (title bar, the viewport's build dot, the play button's tooltip)
+            if (drawProgressSummary()) gap();
             drawUnsavedStatus();
             if (m_mode == Mode::Play) ImGui::TextUnformatted(m_playStatus.c_str());
             else if (!shownHint().empty()) ImGui::TextDisabled("%s", shownHint().c_str()); // hovered item's tooltip, first line
@@ -489,6 +457,8 @@ bool Editor::drawProgressSummary() {
 
 // Notification at the bottom right of the viewport: success disappears after 4 seconds, failure stays until closed. Shows progress while building
 void Editor::drawNotices() {
+    // Not while a window is dragged: the toast would sit over the dock targets under it and take the drop
+    if (ImGui::GetCurrentContext()->MovingWindow) return;
     std::function<void()> progress;
     if (m_buildPanel.running())
         progress = [this] {

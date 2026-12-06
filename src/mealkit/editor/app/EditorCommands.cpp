@@ -38,7 +38,6 @@ void Editor::buildCommands() {
     m_commands.set({
         {"Open...", ImGuiMod_Ctrl | ImGuiKey_O, 0, editing, [this] { openSceneDialog(); }},
         {"Save", ImGuiMod_Ctrl | ImGuiKey_S, 0, editing, [this] { saveAll(); }},
-        {"Scenes", 0, 0, always, [this] { m_sceneListOpen = !m_sceneListOpen; }},
         {"Open Replay...", 0, 0, [this] { return m_mode == Mode::Edit && m_gameLoaded; },
          [this] { openReplayDialog(); }},
         {"Settings...", 0, 0, always, [this] { m_settingsOpen = !m_settingsOpen; }},
@@ -63,10 +62,6 @@ void Editor::buildCommands() {
         {"Keyboard Shortcuts", ImGuiKey_F1, 0, always, [this] { openSettingsPage(SettingsPage::Shortcuts); }},
         {"Command Palette", ImGuiMod_Ctrl | ImGuiKey_P, 0, always, [this] { m_palette.open(); }},
         {"Data", ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_4, 0, always, [this] { m_dataOpen = !m_dataOpen; }},
-        {"Problems", 0, 0, always, [this] {
-             openDebugPage(DebugPage::Log);
-             m_problemsShown = true;
-         }},
         {"Tests", 0, 0, always, [this] { toggleDebugPage(DebugPage::Tests); }},
         {"Balance", 0, 0, always, [this] { toggleDebugPage(DebugPage::Balance); }},
         {"Run Bot Matches", 0, 0, always, [this] {
@@ -81,13 +76,8 @@ void Editor::buildCommands() {
         {"Tables", ImGuiMod_Ctrl | ImGuiKey_T, 0, always, [this] { toggleDataPage(DataPage::Table, 0); }},
         {"Sounds", 0, 0, [this] { return m_audio != nullptr; }, [this] { toggleDataPage(DataPage::Sounds, 0); }},
         {"Feedback", 0, 0, always, [this] { toggleDataPage(DataPage::Feedback, 0); }},
-        {"Previews", 0, 0, always, [this] { m_previewOpen = !m_previewOpen; }},
-        {"UI", ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_2, 0, always, [this] { if (m_uiWorkspaceOpen && m_uiPanelOpen) m_uiWorkspaceOpen = false; else openUiPanel(); }},
-        {"Look Dev", 0, 0, always, [this] { openPreviewPage(PreviewPage::LookDev); }},
-        {"Preview Cutscene", 0, 0, always, [this] { openPreviewPage(PreviewPage::Cutscene); }},
         {"Effects", 0, 0, always, [this] { toggleDataPage(DataPage::Effects, 0); }},
         {"Reset Layout", 0, 0, always, [this] { m_layoutReset = true; }},
-        {"Maximize Viewport", 0, 0, [this] { return m_sceneOpen; }, [this] { m_sceneMaximized = !m_sceneMaximized; }},
         {"Open MkUI", 0, 0, [this] { return !m_project.directory.empty(); }, [this] {
              if (!openInDesigner({})) setStatus(tr("MkUI is not installed (see [Settings] > Tools)"), true);
          }},
@@ -132,7 +122,7 @@ void Editor::buildCommands() {
     section("File", {"Open...", "Save", "Open Replay...", "Settings...", "Project Settings...", "Preferences...", "Open Project Folder",
                      "Open Release Folder"});
     section("Edit", {"Undo", "Redo", "Command Palette", "Keyboard Shortcuts"});
-    section("Play", {"Play", "Play From Here", "Toggle Orthographic", "Maximize Viewport"});
+    section("Play", {"Play", "Play From Here", "Toggle Orthographic"});
     section("Build", {"Build Game Code (Hot Reload)", "Publish Game Code", "Get Latest Game Code", "Build Active Profile", "Build and Run",
                       "Cancel Build", "Build Profiles...", "Run All Tests", "Run Bot Matches"});
     for (const char* name : {"Undo", "Redo"}) m_commands.find(name)->flags = mkkit::kRepeat;

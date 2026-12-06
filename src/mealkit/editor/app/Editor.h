@@ -38,6 +38,7 @@
 #include <functional>
 #include <memory>
 #include <map>
+#include <set>
 #include <string>
 #include <utility>
 #include <unordered_map>
@@ -133,7 +134,7 @@ public:
     void setCompact() { m_prefs.compact = true; } // --compact, not saved
     // --input "move 500 300; down; wait 2; up; key ctrl+z; type abc; command Save; print": test input, one step per frame
     void setTestInput(const std::string& script);
-    void openProblems() { openDebugPage(DebugPage::Log); m_problemsShown = true; m_consoleFront = 30; }
+    void openProblems() { openDebugPage(DebugPage::Log); m_consoleFront = 30; }
     void setEngineTables(const reflect::TableList& tables) {
         if (m_tables) m_tables->setEngineTables(tables);
     }
@@ -277,7 +278,16 @@ private:
     u32 m_treeRevealed = 0;         // last selection expanded and shown in the tree
     // [Assets] window (assets/AssetBrowser.cpp)
     void drawAssetBrowser();
-    void drawAssetFolder(const std::string& root, const std::string& relative);
+    void drawAssetTree(const std::string& root, const std::string& relative);
+    void drawAssetFileRow(const std::string& root, const std::string& relative, bool showPath);
+    unsigned long long assetImageThumb(const std::string& relative, const std::string& fullPath);
+    std::vector<std::pair<std::string, std::string>> assetOpeners(const std::string& relative); // (id, label): editor, mkrender, mkui, ide, system
+    bool openAssetWith(const std::string& relative, const std::string& fullPath, const std::string& opener);
+    void assetOpenWithMenu(const std::string& relative, const std::string& fullPath);
+    std::map<std::string, ImTextureData*> m_assetImageThumbs; // image files' pictures in the tree (null = could not be read)
+    int m_assetThumbLoads = 0;      // pictures decoded this frame
+    f32 m_assetDetailHeight = 0.0f; // the details under the tree (0 = 40 percent of the panel at first)
+    std::string m_assetOpenTo;      // revealAsset: the tree opens down to this file and scrolls to it
     void drawAssetPreview(const std::string& root); // pane right of the file list: what the selected asset costs
     void renameAsset(const std::string& from, const std::string& to);
     bool m_assetsOpen = true;
@@ -333,7 +343,14 @@ private:
     // Status bar + notification at the viewport's bottom right. Failures stay until closed, clicking opens that window (build log/log)
     enum class NoticeOpen : u8 { None, Log, BuildLog };
     // Command table (EditorCommands.cpp): shared by menus, shortcuts, palette, and F1. name is the English source (tr key)
-    bool m_sceneMaximized = false; // the viewport fills the window, the docked panels hidden (Unity's maximized tab)
+    // Maximized window (double-click any tab, Unity's maximized tab): moved into a dock space of its own over the whole work
+    // area while the main one keeps its panels hidden; restoring reads back the layout saved when it was maximized
+    std::string m_maximized;      // ImGui name of the maximized window, empty = none
+    std::string m_restoreLayout;  // the ini text from before maximizing
+    std::string m_layoutLoadText; // ini text to read before the next frame (restoring)
+    u32 m_maxDockId = 0;          // the maximized dock space (an id from the same stack as the main one)
+    void toggleMaximized(const char* windowName);
+    void maximizeOnTabDoubleClick();
     void buildCommands();
     // Engine modules of the open project (docs/ENGINE_MODULES.md "Module selection"): its modules/ folders with "type engine"; the engine's
     // samples and no project have every module. mealkit.dll always has all of them; the editor hides menus, commands and pages of the others
@@ -563,6 +580,8 @@ private:
         int line = 0;
     };
     void updateProblems(f64 dt);
+    void logNewProblems(); // a problem that appears goes to the console once, as a warning or an error
+    std::set<std::string> m_problemsLogged;
     void runTestInput();
     char m_fieldSearch[64] = {};
     char m_dataFilter[48] = {}; // [Data] window: shows only the fields whose name contains this
@@ -618,7 +637,7 @@ private:
     bool m_settingsOpen = false;
     SettingsPage m_settingsPage = SettingsPage::Project;
     int m_settingsFrontFrames = 0;
-    bool m_previewOpen = true;
+    bool m_previewOpen = false; // only for automated captures (--lookdev, --cutscene): look dev and cutscenes are MkRender's
     PreviewPage m_previewPage = PreviewPage::LookDev; // Ui is not a page any more (the [UI] workspace); kept so saved numbers stay the same
     int m_previewFrontFrames = 0;
 
@@ -665,7 +684,7 @@ private:
     UiApi* m_uiPanel = findPanel<UiApi>(m_panels);
     ui::System* m_gameUi = nullptr; // the play session's game UI (set every play frame, read only while playing)
     bool m_uiPanelOpen = false;     // the [UI] tab is visible this frame
-    bool m_uiWorkspaceOpen = true;  // [Window] > [UI] (a tab beside the Viewport)
+    bool m_uiWorkspaceOpen = false; // only for automated captures (--ui): game screens are made in MkUI
     int m_uiFrontFrames = 0;
     void drawUiWorkspace();
     live::Server m_live;   // live connection (contract between tools, starts when a project opens)

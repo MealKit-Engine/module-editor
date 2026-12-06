@@ -114,7 +114,55 @@ constexpr IconGlyph kIconGlyphs[] = {
     {"live", "\xEF\x86\x90"},     // sync
     {"session", "\xEF\x96\xA8"},  // people
     {"sim", "\xEE\x91\x93"},      // (icon::kState)
+    {"voice", "\xEE\x9F\xB9"},    // mic
+    {"dialogue", "\xEF\xA3\x88"}, // chat_multiple
+    {"objects", "\xEF\x9A\xAD"},  // shapes (basic objects)
 };
+
+// Modules known by name: their own picture before the keyword's
+struct NamedGlyph {
+    const char* name;
+    const char* glyph;
+};
+constexpr NamedGlyph kNamedGlyphs[] = {
+    {"voice", "\xEE\x9F\xB9"},    // mic
+    {"dialogue", "\xEF\xA3\x88"}, // chat_multiple
+    {"objects", "\xEF\x9A\xAD"},  // shapes
+};
+
+// Platform services drawn as their company's mark (simplified, in the text color): the Steam valve and the Epic Games shield
+bool drawCompanyMark(ImDrawList* draw, const std::string& name, ImVec2 min, ImVec2 max, float size, ImU32 color) {
+    const bool steam = name == "online-steam", epic = name == "online-eos";
+    if (!steam && !epic) return false;
+    const ImVec2 c((min.x + max.x) * 0.5f, (min.y + max.y) * 0.5f);
+    const float r = size * 0.5f;
+    const ImU32 cut = ImGui::GetColorU32(ImGuiCol_WindowBg);
+    if (steam) {
+        draw->AddCircleFilled(c, r, color, 32);
+        const ImVec2 big(c.x + r * 0.28f, c.y - r * 0.18f), small(c.x - r * 0.38f, c.y + r * 0.32f);
+        draw->AddLine(big, small, cut, r * 0.22f);
+        draw->AddCircleFilled(big, r * 0.30f, cut, 20);
+        draw->AddCircleFilled(big, r * 0.17f, color, 16);
+        draw->AddCircleFilled(small, r * 0.17f, cut, 16);
+        draw->AddCircleFilled(small, r * 0.08f, color, 12);
+    } else {
+        const float w = r * 0.78f;
+        const ImVec2 shield[] = {ImVec2(c.x - w, c.y - r), ImVec2(c.x + w, c.y - r), ImVec2(c.x + w, c.y + r * 0.55f), ImVec2(c.x, c.y + r),
+                                 ImVec2(c.x - w, c.y + r * 0.55f)};
+        draw->AddConvexPolyFilled(shield, 5, color);
+        // An "E" cut out of the shield
+        const float t = r * 0.16f, left = c.x - w * 0.45f, right = c.x + w * 0.45f, top = c.y - r * 0.62f, bottom = c.y + r * 0.32f;
+        draw->AddRectFilled(ImVec2(left, top), ImVec2(left + t, bottom), cut);
+        draw->AddRectFilled(ImVec2(left, top), ImVec2(right, top + t), cut);
+        draw->AddRectFilled(ImVec2(left, (top + bottom) * 0.5f - t * 0.5f), ImVec2(right - w * 0.15f, (top + bottom) * 0.5f + t * 0.5f), cut);
+        draw->AddRectFilled(ImVec2(left, bottom - t), ImVec2(right, bottom), cut);
+    }
+    return true;
+}
+
+void drawModuleIcon(ImDrawList* draw, const std::string& name, const char* glyph, ImVec2 min, ImVec2 max, float size, ImU32 color) {
+    if (!drawCompanyMark(draw, name, min, max, size, color)) drawGlyph(draw, glyph, min, max, size, color);
+}
 constexpr const char* kPuzzle = icon::kModule; // puzzle piece
 
 ImU32 textColor(bool disabled) { return ImGui::GetColorU32(disabled ? ImGuiCol_TextDisabled : ImGuiCol_Text); }
@@ -160,6 +208,8 @@ std::string joined(const std::vector<std::string>& words) {
 } // namespace
 
 const char* moduleGlyph(const std::string& icon, const std::string& tags, const std::string& name) {
+    for (const NamedGlyph& g : kNamedGlyphs)
+        if (name == g.name) return g.glyph;
     const std::string keyword = mkcontract::moduleIconKeyword(icon, tags, name);
     for (const IconGlyph& g : kIconGlyphs)
         if (keyword == g.keyword) return g.glyph;
@@ -432,9 +482,6 @@ void ModulesPanel::drawToolbar(bool busy, bool editing) {
         if (ImGui::SmallButton((trf("Tag: %s", m_tag.c_str()) + "  x").c_str())) m_tag.clear();
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Show every tag"));
     }
-    ImGui::SameLine();
-    checkbox(tr("Compact"), &m_compact);
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("One line per module"));
     if (const int updates = updateCount(); updates > 0) {
         ImGui::SameLine();
         ImGui::BeginDisabled(busy || !editing);
@@ -462,7 +509,7 @@ void ModulesPanel::drawRow(const Item& item) {
 
     ImDrawList* draw = ImGui::GetWindowDrawList();
     const float iconBox = height;
-    drawGlyph(draw, moduleGlyph(item.icon, item.tags, item.name), start, ImVec2(start.x + iconBox, end.y),
+    drawModuleIcon(draw, item.name, moduleGlyph(item.icon, item.tags, item.name), start, ImVec2(start.x + iconBox, end.y),
               m_compact ? ImGui::GetFontSize() : ImGui::GetFontSize() * 1.5f, textColor(false));
 
     // Version on the right: installed one (-> newer), or what would be added
@@ -551,7 +598,7 @@ void ModulesPanel::drawDetails(bool canChange) {
     const ImVec2 at = ImGui::GetCursorScreenPos();
     ImDrawList* draw = ImGui::GetWindowDrawList();
     draw->AddRectFilled(at, ImVec2(at.x + big, at.y + big), ImGui::GetColorU32(ImGuiCol_FrameBg), ImGui::GetFontSize() * 0.4f);
-    drawGlyph(draw, moduleGlyph(item.icon, item.tags, item.name), at, ImVec2(at.x + big, at.y + big), ImGui::GetFontSize() * 1.8f, textColor(false));
+    drawModuleIcon(draw, item.name, moduleGlyph(item.icon, item.tags, item.name), at, ImVec2(at.x + big, at.y + big), ImGui::GetFontSize() * 1.8f, textColor(false));
     ImGui::Dummy(ImVec2(big, big));
     ImGui::SameLine();
     ImGui::BeginGroup();
@@ -843,8 +890,11 @@ void ModulesPanel::draw(const ProjectInfo& project, const std::string& engineDir
     const bool showLog = !m_log.empty() && !m_confirmUpdateAll;
     const ImVec2 bodySize(0.0f, showLog ? std::max(ImGui::GetContentRegionAvail().y - logHeight, logHeight) : 0.0f);
     if (ImGui::BeginChild(showLog ? "##bodyLog" : "##body", bodySize, showLog ? ImGuiChildFlags_ResizeY : ImGuiChildFlags_None)) {
-        if (beginListPane("##moduleList", ImGui::GetFontSize() * 20.0f, tr("Modules"))) drawList();
-        endListPane();
+        // The list stays on the left at any width (no fold into a drop-down): a narrow window gives it half
+        const float listWidth = std::min(ImGui::GetFontSize() * 20.0f, ImGui::GetContentRegionAvail().x * 0.5f);
+        if (ImGui::BeginChild("##moduleList", ImVec2(listWidth, 0.0f))) drawList();
+        ImGui::EndChild();
+        ImGui::SameLine();
         if (ImGui::BeginChild("##moduleDetails", ImVec2(0.0f, 0.0f), ImGuiChildFlags_AlwaysUseWindowPadding)) drawDetails(editing && !busy);
         ImGui::EndChild();
     }

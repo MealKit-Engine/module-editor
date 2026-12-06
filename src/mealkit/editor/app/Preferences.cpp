@@ -9,6 +9,7 @@
 #include <imgui.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <cstdlib>
 
@@ -19,7 +20,7 @@ std::string settingsPath() { return editorUserDirectory() + MEALKIT_SEP "editor_
 
 const char* const kKeys[] = {"cameraSpeed", "uiScale",  "autosaveSeconds", "externalEditor",
                              "projectLayout", "textInCodeEditor", "snapMove", "snapRotate", "snapScale", "compact", "colorPickerSize", "gameAspect", "playMenus",
-                             "window"};
+                             "window", "openWith"};
 
 bool ownKey(const std::string& key) {
     for (const char* k : kKeys)
@@ -56,7 +57,17 @@ Preferences loadPreferences() {
         else if (key == "gameAspect") p.gameAspect = static_cast<u32>(strtoul(value.c_str(), nullptr, 10));
         else if (key == "playMenus") p.playMenus = atoi(value.c_str()) != 0;
         else if (key == "colorPickerSize") p.colorPickerSize = std::clamp(static_cast<f32>(atof(value.c_str())), 9.0f, 24.0f);
-        else if (key == "window") {
+        else if (key == "openWith") { // ".txt=system .ui=mkui"
+            size_t at = 0;
+            while (at < value.size()) {
+                size_t end = value.find(' ', at);
+                if (end == std::string::npos) end = value.size();
+                const std::string pair = value.substr(at, end - at);
+                const size_t eq = pair.find('=');
+                if (eq != std::string::npos && eq > 0) p.openWith[pair.substr(0, eq)] = pair.substr(eq + 1);
+                at = end + 1;
+            }
+        } else if (key == "window") {
             int x = 0, y = 0, w = 0, h = 0, maximized = 0;
             if (std::sscanf(value.c_str(), "%d %d %d %d %d", &x, &y, &w, &h, &maximized) == 5) p.window = {x, y, w, h, maximized != 0};
         }
@@ -82,6 +93,11 @@ bool savePreferences(const Preferences& p) {
              p.cameraSpeed, p.uiScale, p.autosaveSeconds, p.externalEditor.c_str(), p.projectLayout ? 1 : 0, p.snapMove, p.textInCodeEditor ? 1 : 0,
              p.snapRotate, p.snapScale, p.compact ? 1 : 0, p.colorPickerSize, p.gameAspect, p.playMenus ? 1 : 0);
     out += buf;
+    if (!p.openWith.empty()) {
+        std::string line = "openWith";
+        for (const auto& [ext, opener] : p.openWith) line += " " + ext + "=" + opener;
+        out += line + "\n";
+    }
     if (p.window.width > 0) {
         snprintf(buf, sizeof(buf), "window %d %d %d %d %d\n", p.window.x, p.window.y, p.window.width, p.window.height, p.window.maximized ? 1 : 0);
         out += buf;
@@ -134,7 +150,53 @@ bool PreferencesPanel::drawContent(Preferences& p) {
         p.externalEditor = m_editor;
         changed = true;
     }
-    changed |= checkbox(propertyRow(tr("Open text assets in the code editor"), tr("Double-clicking a text file in [Assets] opens it in the code editor above instead of the [Text] window")).c_str(), &p.textInCodeEditor);
+    changed |= checkbox(propertyRow(tr("Open text assets in the code editor"), tr("Double-clicking a text file in [Assets] opens it in the code editor above instead of the system's default app")).c_str(), &p.textInCodeEditor);
+    // Per file type: what a double-click in [Assets] opens (also set from a file's right-click > Open With)
+    if (sectionHeader(tr("Open files with"), ImGuiTreeNodeFlags_DefaultOpen)) {
+        static const std::pair<const char*, const char*> kOpeners[] = {{"editor", "Editor"}, {"mkrender", "MkRender"}, {"mkui", "MkUI"},
+                                                                      {"ide", "Code Editor"}, {"system", "System Default App"}};
+        const auto openerName = [](const std::string& id) -> std::string {
+            if (id == "editor") return tr("This Editor");
+            if (id == "ide") return tr("Code Editor");
+            if (id == "system") return tr("System Default App");
+            for (const auto& [key, name] : kOpeners)
+                if (id == key) return name; // the tools' own names
+            return id;
+        };
+        std::string removeExt;
+        for (auto& [ext, opener] : p.openWith) {
+            ImGui::PushID(ext.c_str());
+            const std::string label = propertyRow(ext.c_str());
+            limitNextWidth(12.0f);
+            if (beginCombo(label.c_str(), openerName(opener).c_str())) {
+                for (const auto& [key, name] : kOpeners)
+                    if (ImGui::Selectable(openerName(key).c_str(), opener == key)) {
+                        opener = key;
+                        changed = true;
+                    }
+                ImGui::EndCombo();
+            }
+            ImGui::SameLine();
+            if (iconButton(icon::kClose, tr("Automatic"))) removeExt = ext;
+            ImGui::PopID();
+        }
+        if (!removeExt.empty()) {
+            p.openWith.erase(removeExt);
+            changed = true;
+        }
+        {
+            const std::string label = propertyRow(tr("Add a file type"), tr("An extension such as .txt; it starts with the system's default app"));
+            limitNextWidth(8.0f);
+            if (ImGui::InputTextWithHint(label.c_str(), ".txt", m_newExt, sizeof(m_newExt), ImGuiInputTextFlags_EnterReturnsTrue) && m_newExt[0]) {
+                std::string ext = m_newExt;
+                if (ext[0] != '.') ext = "." + ext;
+                for (char& c : ext) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+                p.openWith.emplace(ext, "system");
+                m_newExt[0] = 0;
+                changed = true;
+            }
+        }
+    }
     if (changed) savePreferences(p);
     return changed;
 }

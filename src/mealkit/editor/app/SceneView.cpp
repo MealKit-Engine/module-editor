@@ -81,6 +81,10 @@ const GameAspect kGameAspects[] = {{"Free Aspect", 0, 0, false},   {"16:9", 16, 
 
 constexpr u32 kGameAspectCount = sizeof(kGameAspects) / sizeof(kGameAspects[0]);
 
+// Windows over the viewport let the mouse through while a window is being dragged: otherwise a docked window couldn't be
+// dropped where they are (no dock targets showed under them)
+int overlayDragFlags() { return ImGui::GetCurrentContext()->MovingWindow ? ImGuiWindowFlags_NoInputs : 0; }
+
 } // namespace
 
 // The scene view is a dock tab with a clear background: the 3D picture stays on the back buffer (offscreen targets have no shadows) and fits this window's area.
@@ -98,21 +102,9 @@ void Editor::drawSceneWindow(unsigned int dockId) {
     const ImGuiWindowFlags sceneFlags = ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse |
                                         ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoNavInputs; // with nav inputs, focus here would make ImGui claim the keyboard from the game
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
-    if (m_sceneMaximized) {
-        // Maximized (Unity: double-click the tab): a window over the whole work area in place of the docked tab, which
-        // stays in its node while the dock space shows nothing
-        const ImGuiViewport* main = ImGui::GetMainViewport();
-        ImGui::SetNextWindowPos(main->WorkPos);
-        ImGui::SetNextWindowSize(main->WorkSize);
-        ImGui::SetNextWindowViewport(main->ID);
-        // In front of the full-screen dock-space host (which would otherwise take every click and the keyboard focus),
-        // focused when it first appears so the game gets the keys
-        const ImGuiWindow* shown = ImGui::FindWindowByName("##SceneMaximized");
-        if (!shown || !shown->WasActive) ImGui::SetNextWindowFocus();
-        m_sceneVisible = ImGui::Begin("##SceneMaximized", nullptr, sceneFlags | ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoDocking |
-                                                                   ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
-    } else {
-        if (central) {
+    {
+        // Docked in the middle, unless it's the maximized window (in the maximized dock space) or being dragged
+        if (central && m_maximized.empty()) {
             const ImGuiWindow* existing = ImGui::FindWindowByName(kSceneWindow);
             if (!existing || (!existing->DockIsActive && !ImGui::IsMouseDown(ImGuiMouseButton_Left))) ImGui::SetNextWindowDockID(central->ID, ImGuiCond_Always);
         }
@@ -121,8 +113,6 @@ void Editor::drawSceneWindow(unsigned int dockId) {
             ImGui::SetNextWindowFocus();
         }
         m_sceneVisible = ImGui::Begin(iconTitle(icon::kCube, kSceneWindow).c_str(), m_mode == Mode::Edit ? &m_sceneOpen : nullptr, sceneFlags);
-        // A double click on the tab maximizes the viewport (after Begin the last item is the window's tab)
-        if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) m_sceneMaximized = true;
     }
     ImGui::PopStyleVar();
     m_sceneHovered = m_sceneVisible && ImGui::IsWindowHovered();
@@ -135,19 +125,15 @@ void Editor::drawSceneWindow(unsigned int dockId) {
             m_toolbarHeight = std::floor(ImGui::GetFrameHeight() + 8.0f);
             ImDrawList* draw = ImGui::GetWindowDrawList();
             draw->AddRectFilled(pos, ImVec2(pos.x + size.x, pos.y + m_toolbarHeight), ImGui::GetColorU32(ImGuiCol_WindowBg));
-            // Maximize / restore at the row's right end; a double click on the row's empty part restores too
+            // Maximize / restore at the row's right end (a double click on any tab does the same)
             const f32 toggleWidth = ImGui::GetFrameHeight();
             {
                 const ImVec2 back = ImGui::GetCursorScreenPos();
                 ImGui::SetCursorScreenPos(ImVec2(pos.x + size.x - toggleWidth - 6.0f, pos.y + (m_toolbarHeight - ImGui::GetFrameHeight()) * 0.5f));
-                if (iconButton(m_sceneMaximized ? icon::kRestore : icon::kMaximize,
-                               m_sceneMaximized ? tr("Restore the layout (double-click the bar)") : tr("Maximize the viewport (double-click its tab)")))
-                    m_sceneMaximized = !m_sceneMaximized;
+                const bool maximized = !m_maximized.empty();
+                if (iconButton(maximized ? icon::kRestore : icon::kMaximize, maximized ? tr("Restore the layout (double-click the tab)") : tr("Maximize (double-click the tab)")))
+                    toggleMaximized(ImGui::GetCurrentWindow()->Name);
                 ImGui::SetCursorScreenPos(back);
-                const ImVec2 mouse = ImGui::GetMousePos();
-                if (m_sceneMaximized && ImGui::IsWindowHovered() && !ImGui::IsAnyItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) &&
-                    mouse.y >= pos.y && mouse.y < pos.y + m_toolbarHeight)
-                    m_sceneMaximized = false;
             }
             if (m_mode == Mode::Play) {
                 // The play view size at the row's right end
@@ -202,7 +188,7 @@ void Editor::drawSceneWindow(unsigned int dockId) {
         if (m_mode != Mode::Play)
             ImGui::GetWindowDrawList()->AddRect(pos, ImVec2(pos.x + size.x, pos.y + size.y), ImGui::GetColorU32(ImGuiCol_Border), 0.0f, 0,
                                                 std::max(1.0f, ImGui::GetStyle().FontScaleDpi));
-        ImGuizmo::SetAlternativeWindow(ImGui::FindWindowByName(m_sceneMaximized ? "##SceneMaximized" : kSceneWindow)); // GetCurrentWindow reads DLL data
+        ImGuizmo::SetAlternativeWindow(ImGui::FindWindowByName(kSceneWindow)); // GetCurrentWindow reads DLL data
     }
     ImGui::End();
 }
@@ -243,7 +229,8 @@ void Editor::drawViewportToolbar() {
     ImGui::SetNextWindowSize(ImVec2(m_viewport.width - ImGui::GetFrameHeight() - 12.0f, m_toolbarHeight)); // the maximize button at the end
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(6.0f, 4.0f));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
-    if (ImGui::Begin("##ViewportToolbar", nullptr, flags)) {
+    if (ImGui::Begin("##ViewportToolbar", nullptr, flags | overlayDragFlags())) {
+        if (!m_maximized.empty()) ImGui::BringWindowToDisplayFront(ImGui::GetCurrentWindow()); // over the maximized host
         auto tip = [](const char* text) {
             if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("%s", text);
         };
@@ -340,7 +327,8 @@ void Editor::drawViewportToolbar() {
         const ImGuiWindowFlags statFlags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings |
                                            ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoDocking |
                                            ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoInputs;
-        if (ImGui::Begin("##ViewportStats", nullptr, statFlags)) {
+        if (ImGui::Begin("##ViewportStats", nullptr, statFlags | overlayDragFlags())) {
+        if (!m_maximized.empty()) ImGui::BringWindowToDisplayFront(ImGui::GetCurrentWindow()); // over the maximized host
             ImGui::Text("%.0f fps  %.2f ms", s.fps, s.frameMs);
             if (s.hasRenderer) ImGui::Text("%s %u", tr("Draw calls"), s.drawCalls);
             if (s.hasGame) ImGui::Text("%s %.2f ms  #%u", tr("Tick"), s.simMsPerTick, s.tick);
@@ -423,7 +411,10 @@ void Editor::drawPixelInspector() {
     const ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings |
                                    ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoMove |
                                    ImGuiWindowFlags_NoInputs;
-    if (ImGui::Begin("##PixelReadout", nullptr, flags)) m_lookdev->drawReadout(m_pixelRead ? m_renderer->pixelInspect() : render::PixelInspect{});
+    if (ImGui::Begin("##PixelReadout", nullptr, flags | overlayDragFlags())) {
+        if (!m_maximized.empty()) ImGui::BringWindowToDisplayFront(ImGui::GetCurrentWindow()); // over the maximized host
+        m_lookdev->drawReadout(m_pixelRead ? m_renderer->pixelInspect() : render::PixelInspect{});
+    }
     ImGui::End();
 }
 
@@ -624,7 +615,8 @@ void Editor::drawEmptyViewport() {
                                    ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav;
     ImGui::SetNextWindowPos(ImVec2(m_viewport.x + m_viewport.width * 0.5f, m_viewport.y + 12.0f), ImGuiCond_Always, ImVec2(0.5f, 0.0f));
     ImGui::SetNextWindowBgAlpha(0.9f);
-    if (ImGui::Begin("##NoGameCode", nullptr, flags)) {
+    if (ImGui::Begin("##NoGameCode", nullptr, flags | overlayDragFlags())) {
+        if (!m_maximized.empty()) ImGui::BringWindowToDisplayFront(ImGui::GetCurrentWindow()); // over the maximized host
         // Close at the right end of the first row; it stays closed until the project is opened again
         const auto closeButton = [this] {
             ImGui::SameLine();

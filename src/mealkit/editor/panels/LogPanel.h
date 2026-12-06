@@ -26,8 +26,10 @@ public:
     void onPlayStart() {
         if (!m_clearOnPlay) return;
         std::lock_guard<std::mutex> guard(m_lock);
+        m_dropped += m_entries.size();
         m_entries.clear();
         for (u32& c : m_counts) c = 0;
+        m_selAnchor = m_selEnd = -1;
     }
 
 private:
@@ -40,6 +42,11 @@ private:
 
     std::mutex m_lock; // logs come in from other threads
     std::deque<Entry> m_entries;
+    u64 m_dropped = 0; // entries popped off the front: m_dropped + index is an entry's lasting number (the selection's)
+    // Drag selection over whole lines (Ctrl+C or the context menu copies them); -1 = none
+    i64 m_selAnchor = -1, m_selEnd = -1;
+    bool m_selecting = false;
+    void copySelection(); // m_lock held
     u32 m_counts[3] = {};
     bool m_added = false;
     bool m_show[3] = {true, true, true};
