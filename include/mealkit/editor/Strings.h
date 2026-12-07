@@ -1,6 +1,7 @@
 #pragma once
 
 #include <string>
+#include <vector>
 
 // Editor UI text and languages (docs/CODING_MODEL.md "Editor UI strings and languages").
 // Code uses the English source text and that is the key. Other languages are "source = translation" lines in engine/res/strings/<language>.txt; if missing, the source shows.
@@ -13,10 +14,12 @@
 namespace mealkit::editor {
 
 struct Language {
-    const char* code; // file name (engine/res/strings/<code>.txt). English is the source, so it has no file
-    const char* name; // the language's name written in that language for the language picker
+    std::string code; // file name (engine/res/strings/<code>.txt). English is the source, so it has no file
+    std::string name; // the language's name written in that language for the language picker
 };
-inline constexpr Language kLanguages[] = {{"ko", "한국어"}, {"en", "English"}}; // i18n-ignore (language names are in their own language)
+// Languages found by initStrings: every engine/res/strings/<code>.txt (its name is the header line "#name = <name>", the code if none) and English.
+// Dropping a file in adds a language; nothing in code lists them.
+const std::vector<Language>& languages();
 inline constexpr const char* kDefaultLanguage = "ko";
 
 // Reads tables from engine/res/strings/ in the engine folder and picks the language from user settings (%LOCALAPPDATA%\MealKit\editor_settings.txt).

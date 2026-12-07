@@ -10,6 +10,7 @@
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
+#include <algorithm>
 #include <filesystem>
 #include <unordered_map>
 #include <unordered_set>
@@ -30,6 +31,7 @@ bool g_override = false; // --lang: the run keeps that language
 std::filesystem::file_time_type g_settingsTime{};
 std::chrono::steady_clock::time_point g_nextCheck{};
 std::unordered_set<std::string> g_missing; // warn only once
+std::vector<Language> g_languages;         // filled by initStrings
 
 std::string unescape(const std::string& s) {
     std::string out;
@@ -65,6 +67,22 @@ void parseTable(const std::string& file, Table& table) {
         }
         table.text[unescape(line.substr(0, eq))] = unescape(line.substr(eq + 3));
     }
+}
+
+// "#name = <language name in that language>" in the first lines of a table; empty if none
+std::string nameHeader(const std::string& file) {
+    size_t pos = 0;
+    if (file.rfind("\xEF\xBB\xBF", 0) == 0) pos = 3;
+    while (pos < file.size()) {
+        size_t end = file.find('\n', pos);
+        if (end == std::string::npos) end = file.size();
+        std::string line = file.substr(pos, end - pos);
+        pos = end + 1;
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (line.empty() || line[0] != '#') break; // headers are only in the leading comment block
+        if (line.rfind("#name = ", 0) == 0) return line.substr(8);
+    }
+    return {};
 }
 
 std::string settingsPath() { return editorUserDirectory() + MEALKIT_SEP "editor_settings.txt"; }
@@ -111,7 +129,7 @@ std::filesystem::file_time_type settingsTime() {
 
 void useLanguage(const std::string& code) {
     bool known = false;
-    for (const Language& lang : kLanguages) known |= code == lang.code;
+    for (const Language& lang : g_languages) known |= code == lang.code;
     g_current = &tableFor(known ? code.c_str() : kDefaultLanguage);
     mkkit::setLanguage(g_current->code); // the kit's own text (palette, shortcuts list)
 }
@@ -119,22 +137,35 @@ void useLanguage(const std::string& code) {
 } // namespace
 
 void initStrings(const std::string& engineDirectory, const std::string& language) {
-    for (const Language& lang : kLanguages) {
-        Table& t = tableFor(lang.code);
-        if (t.code == "en") continue;
-        const std::string path = engineDirectory + MEALKIT_SEP "engine" MEALKIT_SEP "res" MEALKIT_SEP "strings" MEALKIT_SEP + lang.code + ".txt";
+    const std::string directory = engineDirectory + MEALKIT_SEP "engine" MEALKIT_SEP "res" MEALKIT_SEP "strings";
+    g_languages.clear();
+    std::error_code ec;
+    for (const auto& entry : std::filesystem::directory_iterator(std::filesystem::path(std::u8string(directory.begin(), directory.end())), ec)) {
+        if (!entry.is_regular_file() || entry.path().extension() != ".txt") continue;
+        const auto stem = entry.path().stem().u8string();
+        std::string code(stem.begin(), stem.end());
+        if (code.empty() || code == "en") continue; // English is the source text itself
         std::string file;
-        if (readTextFile(path, file)) parseTable(file, t);
-        else MEALKIT_WARN("Editor strings not found: %s", path.c_str());
+        if (!readTextFile(directory + MEALKIT_SEP + code + ".txt", file)) continue;
+        Table& t = tableFor(code.c_str());
+        parseTable(file, t);
+        std::string name = nameHeader(file);
+        g_languages.push_back({code, name.empty() ? code : std::move(name)});
     }
+    std::sort(g_languages.begin(), g_languages.end(), [](const Language& a, const Language& b) { return a.code < b.code; });
+    if (g_languages.empty()) MEALKIT_WARN("Editor strings not found: %s", directory.c_str());
+    g_languages.push_back({"en", "English"}); // i18n-ignore (language names are in their own language)
+    tableFor("en");
     g_override = !language.empty();
     g_settingsTime = settingsTime();
     useLanguage(g_override ? language : savedLanguage());
 }
 
+const std::vector<Language>& languages() { return g_languages; }
+
 void loadProjectStrings(const std::string& projectDirectory) {
-    for (const Language& lang : kLanguages) {
-        Table& t = tableFor(lang.code);
+    for (const Language& lang : g_languages) {
+        Table& t = tableFor(lang.code.c_str());
         if (t.code == "en") continue;
         std::string file;
         if (readTextFile(projectDirectory + MEALKIT_SEP "assets" MEALKIT_SEP "strings" MEALKIT_SEP "editor." + lang.code + ".txt", file)) parseTable(file, t);
