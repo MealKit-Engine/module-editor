@@ -632,7 +632,9 @@ bool Editor::takeStopRequest() {
     return r;
 }
 
-bool Editor::gameKeyboardAllowed() const { return m_mode == Mode::Play && !ImGui::GetIO().WantCaptureKeyboard; }
+// Only typing in an editor text field takes the keyboard from the game. WantCaptureKeyboard was also true whenever any editor panel had
+// focus (keyboard navigation), so after pressing Play or clicking a panel the game got no keys until the game view was clicked
+bool Editor::gameKeyboardAllowed() const { return m_mode == Mode::Play && !ImGui::GetIO().WantTextInput; }
 
 bool Editor::gameMouseAllowed() const { return m_mode == Mode::Play && !sceneMouseBlocked(); }
 
