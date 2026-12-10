@@ -170,6 +170,9 @@ public:
     void addSceneLink();
     std::string linkScene(const std::string& file);
     live::Response handleSceneLink(const live::Request& req);
+    // Agent link (AgentLink.cpp): live service agent/ (read state, tuning, log, perf; play, pause, step, capture). Read + run only
+    void addAgentLink();
+    live::Response handleAgentLink(const live::Request& req);
     bool previewCutscene(const std::string& name);            // --cutscene <name>, View > Preview Cutscene
     // Reflection probe baking: after the main screen 3D, before UI. Draws one cube face offscreen per frame and reads it in endFrame
     // Capture for color grading ([Environment] panel button): renders the scene view camera without the LUT to art/grading/<scene>.png, with a neutral LUT next to it.
